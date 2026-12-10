@@ -2,6 +2,8 @@
 //   node tests/lease.test.js [舊格式版本資料夾]   ← 有給第二個參數時，另外測舊資料轉換
 const {JSDOM}=require('jsdom'); const serve=require('./serve'), path=require('path');
 let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  ✘ ')+name, extra); if(!cond) ok=false; };
+// DUMP_DATASETS=資料夾 時，最後把每個情境結束時的資料存出來（給 tests/baseline.js 當測試資料）
+const ALL=[];
 (async()=>{
   const S=await serve(path.resolve(__dirname,'..'));
   const boot=async(srv=S, store)=>{ const alerts=[]; const dom=await JSDOM.fromURL(srv.url('index.html'),{runScripts:'dangerously',resources:'usable',beforeParse(w){
@@ -11,7 +13,7 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
     w.confirm=()=>true; w.alert=m=>alerts.push(m); w.indexedDB={open(){return {}}}; w.HTMLElement.prototype.getBoundingClientRect=()=>({top:0});
     for(const [k,v] of Object.entries(store||{})) w.localStorage.setItem(k,v); }});
     await new Promise(r=>dom.window.addEventListener('load',r)); if(dom.window.appReady) await dom.window.appReady; const w=dom.window;
-    w.eval("var click=s=>document.querySelector(s).dispatchEvent(new MouseEvent('click',{bubbles:true}));"); w.__alerts=alerts; return w; };
+    w.eval("var click=s=>document.querySelector(s).dispatchEvent(new MouseEvent('click',{bubbles:true}));"); w.__alerts=alerts; ALL.push(w); return w; };
   const fresh=async()=>{ const w=await boot(); w.eval('loadSample()'); return w; };
   const T="data.tenants.find(t=>t.id==='s1')";
   const moveOut=(w,d,room='101')=>w.eval(`currentPage='room';render(); click('[data-act="removeFromRoom"][data-room="${room}"]'); $('#mo_date').value='${d}'; click('[data-act="doRemoveFromRoom"]')`);
@@ -725,6 +727,14 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
     check('舊版「移出房客＝退租」→ 轉成 7/31 解約，帳款和舊版一樣', o.eval(acc)===n.eval(acc) && n.eval("data.leases.find(l=>l.id==='L_s1').terminatedAt")==='2026-07-31');
     check('房客身上不再有合約欄位，入住紀錄都有合約', !n.eval("data.tenants.some(t=>'rent' in t)") && n.eval('data.stays.every(s=>s.leaseId)'));
     SO.close();
+  }
+  if(process.env.DUMP_DATASETS){
+    const fs=require('fs'), crypto=require('crypto'), dir=process.env.DUMP_DATASETS, seen=new Set(); let n=0;
+    if(!fs.existsSync(dir)) fs.mkdirSync(dir,{recursive:true});
+    ALL.forEach((w,i)=>{ let j; try{ j=w.eval('JSON.stringify(data)'); }catch(e){ return; } if(!j || j==='null') return;
+      const h=crypto.createHash('md5').update(j).digest('hex'); if(seen.has(h)) return; seen.add(h);
+      fs.writeFileSync(path.join(dir,'lease_'+String(i).padStart(3,'0')+'.json'), j); n++; });
+    console.log('存出 '+n+' 份情境資料到 '+dir);
   }
   console.log(ok?'\n全部通過':'\n有失敗'); S.close();
 })();

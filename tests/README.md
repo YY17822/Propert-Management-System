@@ -106,3 +106,17 @@ node tests/export.test.js
 和每一張原始資料表，金額和程式算的一樣。從備份還原：不是備份檔、內容不合理（含日期不是 YYYY-MM-DD、不存在的日子）會擋下；確認視窗列出每張表備份／目前的筆數；
 還原後資料和備份完全一樣，重新開啟也一樣。資料壞掉（唯讀）時也能還原，還原後解除唯讀；拿唯讀時下載的不完整備份
 還原，缺的表會是空的（不會長出空殼租約），重新開啟不會又變唯讀。想看產生的檔案：`SAVE_XLSX=範例.xlsx node tests/export.test.js`
+
+## baseline.js：計算基準（改資料結構時用）
+改資料結構（第 1～5 階段）前後，每位房客的應收、已收、欠款、提醒、合約結清、報表、對帳數字都要一樣。
+```
+node tests/baseline.js check            # 跟基準比對
+node tests/baseline.js check lease_012  # 只跑某一份測試資料
+```
+測試資料：範例資料＋ `tests/baseline/datasets/`（租約測試 66 個情境結束時的資料，
+用 `DUMP_DATASETS=tests/baseline/datasets node tests/lease.test.js` 產生），每份在 4 個固定的「今天」各算一次。
+基準檔（`tests/baseline/*.snap.json`）很大，不放進 git；用標籤 baseline-v0（改結構前的程式）重新產生：
+```
+git worktree add ../基準版 baseline-v0
+BASELINE_CODE=../基準版 node tests/baseline.js save
+```
