@@ -110,7 +110,7 @@ const ALL=[];
 
   console.log('\n【10】續約');
   w.__alerts.length=0; w.eval("openRenewLease('s1'); $('#rn_end').value='2028-05-31'; $('#rn_rent').value='8000'; click('[data-act=\"doRenewLease\"]')");
-  check('到期日改成 2028-05-31，留下續約紀錄', w.eval(`${L1}.endDate`)==='2028-05-31' && w.eval(`${L1}.renewals.length`)===1);
+  check('到期日改成 2028-05-31，留下續約紀錄', w.eval(`${L1}.endDate`)==='2028-05-31' && w.eval(`leaseRenewals(${L1}).length`)===1);
   const r10=w.eval(`rentPeriods(${L1}).filter(p=>p.from>='2027-05-01'&&p.from<'2027-08-01').map(p=>p.from.slice(0,7)+' '+p.amount).join('、')`);
   check('2027-06 起月租 8,000，之前不變', r10==='2027-05 7500、2027-06 8000、2027-07 8000', r10);
   w.eval("openRenewLease('s1'); $('#rn_end').value='2028-01-31'; click('[data-act=\"doRenewLease\"]')");
@@ -126,7 +126,7 @@ const ALL=[];
   w.eval("openCorrectLease('s1'); $('#cr_start').value='2026-06-05'; click('[data-act=\"doCorrectLease\"]')");
   check('沒寫原因不能更正', w.__alerts.some(a=>a.includes('請填更正原因')) && w.eval(`${L1}.startDate`)==='2026-06-01');
   w.eval("$('#cr_reason').value='合約上是 6/5'; click('[data-act=\"doCorrectLease\"]')");
-  check('更正前列出影響，確認後改好、留下紀錄', conf.includes('起租日 2026-06-01→2026-06-05') && w.eval(`${L1}.startDate`)==='2026-06-05' && w.eval(`${L1}.corrections[0].reason`)==='合約上是 6/5');
+  check('更正前列出影響，確認後改好、留下紀錄', conf.includes('起租日 2026-06-01→2026-06-05') && w.eval(`${L1}.startDate`)==='2026-06-05' && w.eval(`leaseCorrections(${L1})[0].reason`)==='合約上是 6/5');
   check('照起租日填的入住日也一起改', w.eval("data.stays.find(s=>s.leaseId==='L_s1').moveIn")==='2026-06-05');
 
   console.log('\n【12】換房：解約 → 簽新約');
@@ -606,10 +606,10 @@ const ALL=[];
   check('上移一格', w.eval("opexTypesOf().join()")==='廣告,管理人事,稅費,保險,雜支,清潔外包,其他');
   w.eval("currentPage='opex';render(); openOpexForm()");
   check('新增管銷的類別選單有「清潔外包」', [...w.document.querySelectorAll('#o_type option')].map(o=>o.textContent).includes('清潔外包'));
-  const used39=w.eval("data.opex.filter(x=>x.type==='廣告').length");
+  const used39=w.eval("expensesOf('opex').filter(x=>x.type==='廣告').length");
   conf=''; w.confirm=m=>{ conf=m; return true; };
   w.eval("closeModal(); currentPage='settings';render(); click('[data-act=\"removeOpexType\"][data-v=\"廣告\"]')");
-  check('刪除「廣告」：先說明有幾筆在用，舊紀錄保留原本的類別', !w.eval("opexTypesOf().includes('廣告')") && (used39 ? conf.includes(`${used39} 筆管銷`) : true) && w.eval("data.opex.filter(x=>x.type==='廣告').length")===used39, conf.split('。')[0]);
+  check('刪除「廣告」：先說明有幾筆在用，舊紀錄保留原本的類別', !w.eval("opexTypesOf().includes('廣告')") && (used39 ? conf.includes(`${used39} 筆管銷`) : true) && w.eval("expensesOf('opex').filter(x=>x.type==='廣告').length")===used39, conf.split('。')[0]);
   w.eval("currentPage='opex';render(); openOpexForm()");
   check('新增管銷時不能再選「廣告」', ![...w.document.querySelectorAll('#o_type option')].map(o=>o.textContent).includes('廣告'));
 
@@ -624,7 +624,7 @@ const ALL=[];
   check('還沒入住的合約照常可以改', !w.document.querySelector('#f_rent').disabled && !w.document.querySelector('#f_payCycle').disabled);
   conf=''; w.confirm=m=>{ conf=m; return true; };
   w.eval("closeModal(); openCorrectLease('s1'); $('#cr_deposit').value='16000'; $('#cr_reason').value='合約上押金是 16,000'; click('[data-act=\"doCorrectLease\"]')");
-  check('押金打錯用「更正」：留紀錄', w.eval(`${L1s}.deposit`)===16000 && conf.includes('押金 $15,000→$16,000') && w.eval(`${L1s}.corrections.slice(-1)[0].reason`)==='合約上押金是 16,000', conf.split('\n')[0]);
+  check('押金打錯用「更正」：留紀錄', w.eval(`${L1s}.deposit`)===16000 && conf.includes('押金 $15,000→$16,000') && w.eval(`leaseCorrections(${L1s}).slice(-1)[0].reason`)==='合約上押金是 16,000', conf.split('\n')[0]);
   w.__alerts.length=0; w.eval("openCorrectLease('s1'); $('#cr_deposit').value='10000'; $('#cr_reason').value='x'; click('[data-act=\"doCorrectLease\"]')");
   check('押金改得比已經收的 15,000 少 → 擋下', w.__alerts.some(a=>a.includes('已經收了押金 $15,000')) && w.eval(`${L1s}.deposit`)===16000, w.__alerts[0]);
 

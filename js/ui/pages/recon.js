@@ -7,7 +7,7 @@ const SRC_COLORS = { '房客收款':['#3b7a37','#e0f0dc'], '退款':['#2f7d7a','
                      '設備':['#a66d12','#f8ebcf'], '維護整修':['#b2452e','#f8e0d9'], '管銷':['#a63f73','#f6dfeb'], '帳單':['#5b5fa8','#e4e5f6'], '其他支出':['#6e6458','#ebe5dc'] };
 const srcChip = s => { const [fg,bg] = SRC_COLORS[s] || SRC_COLORS['其他支出']; return `<span class="type-chip" style="color:${fg};background:${bg}">${s}</span>`; };
 function renderRecon(){
-  const b = bankOf(), st = settingsOf();
+  const b = bankOf(), st = settingsOf(), ba = receivingAccount();
   const book = bookBalance(reconDate);
   const bankVal = reconBankInput === '' ? null : Number(reconBankInput), diff = bankVal == null ? null : bankVal - book;
   const recons = (data.recons || []).slice().sort((a,b2) => b2.date.localeCompare(a.date));
@@ -30,7 +30,7 @@ function renderRecon(){
     <div class="recon-top">
       <div class="person">
         <div class="section" style="margin-top:0">帳戶</div>
-        <div style="font-size:15px;margin-bottom:8px">🏦 ${esc([st.bankName, st.bankAccount].filter(Boolean).join(' ') || '（請到「⚙ 設定」填寫收款帳號）')}${st.bankHolder ? `<span class="small muted">　戶名：${esc(st.bankHolder)}</span>` : ''}</div>
+        <div style="font-size:15px;margin-bottom:8px">🏦 ${esc([ba.bankName, ba.accountNo].filter(Boolean).join(' ') || '（請到「⚙ 設定」填寫收款帳號）')}${ba.holder ? `<span class="small muted">　戶名：${esc(ba.holder)}</span>` : ''}</div>
         <div class="form">
           <label>起始日（從這天開始記帳）<input type="date" data-bank="startDate" value="${esc(b.startDate)}"></label>
           <label>起始日前一天的銀行餘額<input type="number" data-bank="openingBalance" value="${esc(b.openingBalance)}"></label>

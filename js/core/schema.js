@@ -42,6 +42,8 @@ const SCHEMA = {
     emergency_name:  { type:'text' }, emergency_phone: { type:'text' },
     roommate_name:   { type:'text' }, roommate_phone:  { type:'text' },
     bank_name:       { type:'text' }, bank_account:    { type:'text' },
+    archived:        { type:'bool' },              // 歷史房客（使用者按「移至歷史」）
+    archived_at:     { type:'date' },              // 移到歷史日
     note:            { type:'text' } } },
   leases: { label:'租約', prop:true, cols: {
     tenant_id:          { type:'ref', to:'tenants', req:true },
@@ -285,7 +287,7 @@ const COL_LABELS = {
   move_in:'入住日', move_out:'退租日', initial_date:'初始日期', reading_date:'抄表日', pay_date:'收款日', refund_date:'退款日',
   expense_date:'日期', period_from:'起日', period_to:'迄日', purchase_date:'購入日', scrap_date:'報廢日', warranty_until:'保固到期',
   adj_date:'日期', recon_date:'對帳日', effective_from:'調價生效日', event_date:'日期', old_end_date:'續約前到期日', new_end_date:'續約後到期日',
-  due_date:'應收日', sign_date:'簽約日', opening_date:'期初日',
+  due_date:'應收日', sign_date:'簽約日', opening_date:'期初日', archived_at:'移到歷史日', archived:'歷史房客',
   amount:'金額', payout:'退款金額', rent:'月租', deposit:'押金', rate:'單價', reading:'度數', old_reading:'舊表最後度數', initial_reading:'初始度數',
   price:'價格', paid:'已付', bank_balance:'存摺餘額', opening_balance:'期初餘額', category:'類別', status:'狀態', storage_path:'檔案位置'
 };

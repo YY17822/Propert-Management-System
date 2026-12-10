@@ -32,7 +32,7 @@ function renderReport(){
   const maxAbs = Math.max(1, ...mRows.map(r => Math.max(r.inc, r.exp)));
 
   // 各位置收支（管銷是全棟共同費用，另外列；位置是「全棟」的帳單也另外一列）
-  const locs = [...LOCATIONS, ...new Set(list.filter(e => e.room && !LOCATIONS.includes(e.room)).map(e => e.room))];
+  const locs = [...locationList(), ...new Set(list.filter(e => e.room && !locationList().includes(e.room)).map(e => e.room))];
   const roomRows = locs.map(l => {
     const inL = list.filter(e => e.room === l);
     const r = { l, rent: sum(inL, e => e.kind==='rent'), other: sum(inL, e => e.kind==='prepaid' || e.kind==='other'), util: sum(inL, e => e.kind==='util'),

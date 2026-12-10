@@ -1,8 +1,8 @@
 /* =========================================================
    計算：銀行對帳、帳面餘額
    ========================================================= */
-const BANK_DEFAULT = { startDate: '', openingBalance: 0 };
-const bankOf = () => ({ ...BANK_DEFAULT, ...(data.bank || {}) });
+// 帳戶的起始日、期初餘額：記在收款帳戶（第 2 階段起；以前是 data.bank）
+const bankOf = () => { const a = receivingAccount(); return { startDate: a.openingDate || '', openingBalance: a.openingBalance ?? 0 }; };
 // 所有會經過銀行帳戶的金流（含日期、來源、金額）
 function bankFlows(){
   const b = bankOf(), out = [];
@@ -24,9 +24,9 @@ function bankFlows(){
   (data.payments || []).forEach(p => out.push({ id:p.id, date:p.date, src:'房客收款', desc:`${payRoom(p)} ${tName(p.tenantId)}・${p.method || ''}${p.note ? '・' + p.note : ''}`, amt: p.amount }));
   (data.refunds || []).forEach(r => { if(Number(r.payout)) out.push({ id:r.id, date:r.date, src:'退款', desc:`${tRoom(r.tenantId, r.leaseId, r.date)} ${tName(r.tenantId)}・${REFUND_KINDS[r.kind]}${r.note ? '・' + r.note : ''}`, amt: -Number(r.payout) }); });
   data.equipment.forEach(e => { if(Number(e.price)) out.push({ id:e.id, date:e.purchaseDate, src:'設備', desc:`${e.location} ${e.name}`, amt: -Number(e.price) }); });
-  data.maintenance.forEach(m => { const v = paidOf(m); if(v) out.push({ id:m.id, date:m.date, src:'維護整修', desc:`${m.location} ${m.item}`, amt: -v }); });
-  data.opex.forEach(x => { const v = paidOf(x); if(v) out.push({ id:x.id, date:x.date, src:'管銷', desc:x.item, amt: -v }); });
-  data.bills.forEach(x => { const v = paidOf(x); if(v) out.push({ id:x.id, date:x.date, src:'帳單', desc:`${x.type}${x.from ? ' ' + md(x.from) + '～' + md(x.to) : ''}`, amt: -v }); });
+  expensesOf('maint').forEach(m => { const v = paidOf(m); if(v) out.push({ id:m.id, date:m.date, src:'維護整修', desc:`${m.location} ${m.item}`, amt: -v }); });
+  expensesOf('opex').forEach(x => { const v = paidOf(x); if(v) out.push({ id:x.id, date:x.date, src:'管銷', desc:x.item, amt: -v }); });
+  expensesOf('bill').forEach(x => { const v = paidOf(x); if(v) out.push({ id:x.id, date:x.date, src:'帳單', desc:`${x.type}${x.from ? ' ' + md(x.from) + '～' + md(x.to) : ''}`, amt: -v }); });
   (data.bankAdj || []).forEach(a => out.push({ id:a.id, date:a.date, src: a.amount >= 0 ? '其他收入' : '其他支出', desc:a.item + (a.note ? '・' + a.note : ''), amt: a.amount, manual:true }));
   return out.filter(f => f.date && (!b.startDate || f.date >= b.startDate)).sort((a,b2) => a.date < b2.date ? -1 : a.date > b2.date ? 1 : 0);
 }

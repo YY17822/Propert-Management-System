@@ -7,23 +7,42 @@
      fromTables(tb) 新架構資料表 → 舊格式 data
    保證不掉資料：每一筆「轉過去再轉回來」，跟原本不一樣的欄位自動記在那一筆的 legacy，轉回來時套回去。
      legacy 裡剩下的東西＝還沒搬到正式欄位的內容（例如租金單期調整 rentAdjust、收款的「其中押金」），之後的階段會搬完。
-   新架構才有的表（物件、房間、銀行帳戶、應收、沖帳、使用者、異動紀錄）放在 data.v2，舊的計算不會用到。
+   第 2 階段起，記憶體裡的格式也逐步改成跟資料表一樣的分法（upgradeShape）：
+     支出合併（data.expenses）、租約調價／續約／更正（data.leaseRateChanges、data.leaseEvents）、
+     物件、房間、銀行帳戶（data.properties、data.rooms、data.bankAccounts）
+   還沒用到的新表（應收、沖帳、使用者、異動紀錄）放在 data.v2。
    ========================================================= */
 const DEFAULT_PROPERTY = 'P1', DEFAULT_ACCOUNT = 'BA1';
-const roomRowId = code => 'room:' + code;
+const roomRowId = code => 'room:' + code;   // 預設房間的編號
 
-// 新架構才有的表：沒有的話建立預設值（第一棟「園後街」、房間清單、收租帳戶）
-function ensureV2(d){
+// 物件、房間、銀行帳戶：沒有的話建立預設值（第一棟「園後街」、房間清單、收租帳戶）
+//   第 1 階段的記憶體格式（放在 data.v2、資料表的欄位名稱）→ 搬出來；舊格式的收款帳號（設定）、期初（data.bank）→ 收款帳戶
+function ensureCore(d){
   const v = d.v2 = d.v2 || {};
-  if(!Array.isArray(v.properties) || !v.properties.length)
-    v.properties = [{ id: DEFAULT_PROPERTY, name: '園後街', receiving_account_id: DEFAULT_ACCOUNT }];
-  if(!Array.isArray(v.rooms) || !v.rooms.length)
-    v.rooms = [...ROOMS, '公共區域'].map((code, i) => ({ id: roomRowId(code), property_id: DEFAULT_PROPERTY, code,
-      kind: code === '車庫' ? 'garage' : code === '公共區域' ? 'common' : 'suite', sort_order: i + 1, active: true }));
-  if(!Array.isArray(v.bank_accounts) || !v.bank_accounts.length)
-    v.bank_accounts = [{ id: DEFAULT_ACCOUNT, name: '收租帳戶', active: true }];
+  const plain = { roomId: () => null, roomCode: () => '' };
+  [['properties', 'properties'], ['rooms', 'rooms'], ['bank_accounts', 'bankAccounts']].forEach(([from, to]) => {
+    if(Array.isArray(v[from]) && v[from].length && !(Array.isArray(d[to]) && d[to].length))
+      d[to] = v[from].map(r => { const { bank, ...st } = r.legacy || {}; return unpackRow(SPEC[to], { ...r, legacy: Object.keys(st).length ? st : null }, plain); });
+    delete v[from];
+  });
+  if(!Array.isArray(d.properties) || !d.properties.length)
+    d.properties = [{ id: DEFAULT_PROPERTY, name: '園後街', receivingAccountId: DEFAULT_ACCOUNT }];
+  if(!Array.isArray(d.rooms) || !d.rooms.length)
+    d.rooms = [...DEFAULT_ROOMS, '公共區域'].map((code, i) => ({ id: roomRowId(code), propertyId: d.properties[0].id, code,
+      kind: code === '車庫' ? 'garage' : code === '公共區域' ? 'common' : 'suite', sortOrder: i + 1, active: true }));
+  if(!Array.isArray(d.bankAccounts) || !d.bankAccounts.length)
+    d.bankAccounts = [{ id: DEFAULT_ACCOUNT, name: '收租帳戶', active: true }];
   ['charges', 'payment_allocations', 'members', 'audit_log'].forEach(t => { if(!Array.isArray(v[t])) v[t] = []; });
-  return v;
+  const P = d.properties[0], A = d.bankAccounts.find(a => a.id === P.receivingAccountId) || d.bankAccounts[0];
+  const s = d.settings || {};
+  [['bankName', 'bankName'], ['bankAccount', 'accountNo'], ['bankHolder', 'holder']].forEach(([o, n]) => {
+    if(has(s, o)){ if(A[n] == null) A[n] = s[o]; delete s[o]; } });
+  if(d.bank && typeof d.bank === 'object'){
+    if(has(d.bank, 'startDate') && A.openingDate == null) A.openingDate = d.bank.startDate;
+    if(has(d.bank, 'openingBalance') && A.openingBalance == null) A.openingBalance = d.bank.openingBalance;
+  }
+  delete d.bank;
+  return d;
 }
 
 // ---------- 欄位轉換 ----------
@@ -93,15 +112,16 @@ const unpackRow = (spec, row, ctx) => applyStash({ id: row.id, ...mapFrom(spec, 
 // ---------- 各表的欄位對照 ----------
 const SPEC = {
   tenants: [['name','name','t'],['phone','phone','t'],['emergency_name','emergencyName','t'],['emergency_phone','emergencyPhone','t'],
-            ['roommate_name','roommateName','t'],['roommate_phone','roommatePhone','t'],['bank_name','bankName','t'],['bank_account','bankAccount','t'],['note','note','t']],
+            ['roommate_name','roommateName','t'],['roommate_phone','roommatePhone','t'],['bank_name','bankName','t'],['bank_account','bankAccount','t'],
+            ['archived','archived','b'],['archived_at','archivedAt','d'],['note','note','t']],
   leases:  [['tenant_id','tenantId','ref'],['room_id','roomId','r0'],['start_date','startDate','d'],['end_date','endDate','d'],['rent','rent','n'],
             ['deposit','deposit','n0'],['pay_cycle','payCycle','t'],['util_mode','utilMode','t'],['elec_rate','elecRate','n0'],['water_rate','waterRate','n0'],
             ['terminated_at','terminatedAt','d'],['terminate_fee','terminateFee','n'],['terminate_fee_date','terminateFeeDate','d'],
             ['terminate_note','terminateNote','t'],['completed_at','completedAt','d']],
-  rateChanges: [['kind','kind','t'],['effective_from','from','d'],['rate','rate','n']],
-  renewals:    [['event_date','date','d'],['old_end_date','fromEnd','d'],['new_end_date','toEnd','d'],['new_rent','rent','n0'],
+  rateChanges: [['lease_id','leaseId','ref'],['kind','kind','t'],['effective_from','from','d'],['rate','rate','n']],
+  renewals:    [['lease_id','leaseId','ref'],['kind','kind','t'],['event_date','date','d'],['old_end_date','fromEnd','d'],['new_end_date','toEnd','d'],['new_rent','rent','n0'],
                 ['old_pay_cycle','prevPayCycle','t'],['new_pay_cycle','payCycle','t'],['old_util_mode','prevUtilMode','t'],['new_util_mode','utilMode','t'],['note','note','t']],
-  corrections: [['event_date','date','d'],['what','what','t'],['reason','reason','t']],
+  corrections: [['lease_id','leaseId','ref'],['kind','kind','t'],['event_date','date','d'],['what','what','t'],['reason','reason','t']],
   stays:   [['tenant_id','tenantId','ref'],['room_id','roomId','r'],['lease_id','leaseId','ref'],['move_in','moveIn','d'],['move_out','moveOut','d0'],['needs_check','needsCheck','b']],
   meters:  [['initial_reading','initial','n'],['initial_date','initialDate','d']],
   readings:[['reading_date','date','d'],['reading','value','n'],['old_reading','oldValue','n'],['note','note','t']],
@@ -109,13 +129,13 @@ const SPEC = {
   refunds: [['tenant_id','tenantId','ref'],['lease_id','leaseId','ref'],['refund_date','date','d'],['kind','kind','t'],['deposit_amount','deposit','n'],
             ['deduct_amount','deduct','n'],['deduct_note','deductNote','t'],['offset_amount','offset','n'],['transfer_amount','transfer','n'],
             ['transfer_to_lease_id','transferTo','ref'],['payout','payout','n'],['method','method','t'],['note','note','t']],
-  maintenance: [['type','type','t'],['item','item','t'],['room_id','location','r'],['equipment_id','equipmentId','ref0'],['expense_date','date','d'],
+  maintenance: [['category','category','t'],['type','type','t'],['item','item','t'],['room_id','location','r'],['equipment_id','equipmentId','ref0'],['expense_date','date','d'],
                 ['amount','amount','n'],['paid','paid','n'],['vendor','vendor','t'],['note','note','t']],
-  opex:    [['type','type','t'],['item','item','t'],['expense_date','date','d'],['amount','amount','n'],['paid','paid','n'],['vendor','vendor','t'],['note','note','t']],
-  bills:   [['type','type','t'],['room_id','location','r全棟'],['period_from','from','d'],['period_to','to','d'],['expense_date','date','d'],['usage','usage','n0'],
+  opex:    [['category','category','t'],['type','type','t'],['item','item','t'],['expense_date','date','d'],['amount','amount','n'],['paid','paid','n'],['vendor','vendor','t'],['note','note','t']],
+  bills:   [['category','category','t'],['type','type','t'],['room_id','location','r全棟'],['period_from','from','d'],['period_to','to','d'],['expense_date','date','d'],['usage','usage','n0'],
             ['amount','amount','n'],['paid','paid','n'],['vendor','vendor','t'],['note','note','t']],
-  maintTemplates: [['name','name','t'],['type','type','t'],['item','item','t'],['room_id','location','r'],['amount','amount','n'],['vendor','vendor','t'],['note','note','t']],
-  opexTemplates:  [['name','name','t'],['type','type','t'],['item','item','t'],['amount','amount','n'],['vendor','vendor','t'],['note','note','t']],
+  maintTemplates: [['category','category','t'],['name','name','t'],['type','type','t'],['item','item','t'],['room_id','location','r'],['amount','amount','n'],['vendor','vendor','t'],['note','note','t']],
+  opexTemplates:  [['category','category','t'],['name','name','t'],['type','type','t'],['item','item','t'],['amount','amount','n'],['vendor','vendor','t'],['note','note','t']],
   equipment: [['room_id','location','r'],['name','name','t'],['model','model','t'],['purchase_date','purchaseDate','d'],['price','price','n'],
               ['warranty_until','warranty','d0'],['status','status','t'],['scrap_date','scrapDate','d'],['scrap_reason','scrapReason','t'],['note','note','t']],
   bankAdj: [['adj_date','date','d'],['item','item','t'],['amount','amount','n'],['note','note','t']],
@@ -125,62 +145,89 @@ const SPEC = {
             ['thumb','thumb','t'],['sign_date','signDate','d'],['end_date','endDate','d'],['note','note','t']],
   settings:[['remind_days_before','remindDaysBefore','n'],['overdue_days_after','overdueDaysAfter','n'],['lease_remind_days','leaseRemindDays','n'],
             ['tpl_upcoming','tplUpcoming','t'],['tpl_overdue','tplOverdue','t'],['bill_types','billTypes','l'],['opex_types','opexTypes','l']],
-  account: [['bank_name','bankName','t'],['account_no','bankAccount','t'],['holder','bankHolder','t']],
-  bank:    [['opening_date','startDate','d'],['opening_balance','openingBalance','n']]
+  properties:   [['name','name','t'],['address','address','t'],['receiving_account_id','receivingAccountId','ref'],['note','note','t']],
+  rooms:        [['property_id','propertyId','ref'],['code','code','t'],['kind','kind','t'],['sort_order','sortOrder','n'],['default_rent','defaultRent','n'],
+                 ['active','active','b'],['note','note','t']],
+  bankAccounts: [['name','name','t'],['bank_name','bankName','t'],['account_no','accountNo','t'],['holder','holder','t'],
+                 ['opening_date','openingDate','d'],['opening_balance','openingBalance','n'],['active','active','b']]
 };
-// 支出、樣板、檔案：舊格式分成好幾張，新架構合成一張，用 category 分
+// 支出、樣板、檔案：舊格式分成好幾張，新架構合成一張，用 category 分（欄位對照依 category）
 const EXPENSE_SOURCES = [['maintenance','maint'], ['opex','opex'], ['bills','bill']];
 const TEMPLATE_SOURCES = [['maintTemplates','maint'], ['opexTemplates','opex']];
+const EXPENSE_SPEC = { maint: 'maintenance', opex: 'opex', bill: 'bills', equipment: 'maintenance' };
+const TEMPLATE_SPEC = { maint: 'maintTemplates', opex: 'opexTemplates', bill: 'opexTemplates', equipment: 'maintTemplates' };
+// 舊的記憶體格式 → 目前的格式（第 2 階段起）：維護整修、管銷、帳單合成 data.expenses；兩種樣板合成 data.expenseTemplates
+function upgradeShape(d){
+  ensureCore(d);
+  if(EXPENSE_SOURCES.some(([src]) => Array.isArray(d[src]))){
+    d.expenses = (d.expenses || []).concat(...EXPENSE_SOURCES.map(([src, category]) => (d[src] || []).map(x => ({ id: x.id, category, ...x }))));
+    EXPENSE_SOURCES.forEach(([src]) => delete d[src]);
+  }
+  if(TEMPLATE_SOURCES.some(([src]) => Array.isArray(d[src]))){
+    d.expenseTemplates = (d.expenseTemplates || []).concat(...TEMPLATE_SOURCES.map(([src, category]) => (d[src] || []).map(x => ({ id: x.id, category, ...x }))));
+    TEMPLATE_SOURCES.forEach(([src]) => delete d[src]);
+  }
+  if(!Array.isArray(d.expenses)) d.expenses = [];
+  if(!Array.isArray(d.expenseTemplates)) d.expenseTemplates = [];
+  // 租約裡的調價、續約、更正 → data.leaseRateChanges、data.leaseEvents
+  //   編號照舊；只有不同租約用了同一個編號（例如範例資料的 c1）才在前面加上租約編號
+  if(!Array.isArray(d.leaseRateChanges)) d.leaseRateChanges = [];
+  if(!Array.isArray(d.leaseEvents)) d.leaseEvents = [];
+  const seen = {};
+  (d.leases || []).forEach(l => ['rateChanges', 'renewals', 'corrections'].forEach(k => (Array.isArray(l[k]) ? l[k] : [])
+    .forEach(c => { const g = k === 'rateChanges' ? 'r' : 'e'; seen[g + c.id] = (seen[g + c.id] || 0) + 1; })));
+  [...d.leaseRateChanges.map(c => 'r' + c.id), ...d.leaseEvents.map(e => 'e' + e.id)].forEach(k => { seen[k] = (seen[k] || 0) + 1; });
+  (d.leases || []).forEach(l => {
+    const own = (id, g) => seen[g + id] > 1 && !String(id).startsWith(l.id + '|') ? l.id + '|' + id : id;
+    if(Array.isArray(l.rateChanges)) l.rateChanges.forEach(c => d.leaseRateChanges.push({ ...c, id: own(c.id, 'r'), leaseId: l.id }));
+    if(Array.isArray(l.renewals)) l.renewals.forEach(n => d.leaseEvents.push({ ...n, id: own(n.id, 'e'), leaseId: l.id, kind: 'renew' }));
+    if(Array.isArray(l.corrections)) l.corrections.forEach(c => d.leaseEvents.push({ ...c, id: own(c.id, 'e'), leaseId: l.id, kind: 'correct' }));
+    delete l.rateChanges; delete l.renewals; delete l.corrections;
+  });
+  return d;
+}
 const FILE_SOURCES = [['contracts','contract'], ['misc','misc']];
 // 對帳勾稽（舊：data.reconCleared 編號清單；新：各表的 cleared 欄位）
 const CLEARED_TABLES = ['payments', 'refunds', 'expenses', 'equipment', 'bank_adjustments'];
 // 舊格式裡由上面處理掉的頂層欄位；其他頂層欄位（提醒已讀、轉換版本…）放 legacy_docs
-const HANDLED_KEYS = ['tenants','leases','stays','payments','refunds','maintenance','opex','bills','maintTemplates','opexTemplates',
-  'equipment','bankAdj','recons','notes','contracts','misc','meters','waterMeters','settings','bank','reconCleared','v2'];
+const HANDLED_KEYS = ['tenants','leases','leaseRateChanges','leaseEvents','stays','payments','refunds','expenses','expenseTemplates',
+  'equipment','bankAdj','recons','notes','contracts','misc','meters','waterMeters','settings','bank','reconCleared','v2',
+  'properties','rooms','bankAccounts'];
 
-function modelCtx(v2){
+function modelCtx(rooms){
   const byCode = new Map(), byId = new Map();
-  (v2.rooms || []).forEach(r => { byCode.set(r.code, r.id); byId.set(r.id, r.code); });
+  (rooms || []).forEach(r => { byCode.set(r.code, r.id); byId.set(r.id, r.code); });
   return { roomId: code => (code && byCode.get(code)) || null, roomCode: id => byId.get(id) || '' };
 }
 
 // ---------- 舊格式 data → 新架構資料表 ----------
 function toTables(d){
-  const v2 = ensureV2(d), ctx = modelCtx(v2), P = v2.properties[0].id;
-  const A = (v2.properties[0].receiving_account_id && v2.bank_accounts.find(a => a.id === v2.properties[0].receiving_account_id)) || v2.bank_accounts[0];
+  upgradeShape(d);
+  const ctx = modelCtx(d.rooms), P = d.properties[0].id;
+  const A = d.bankAccounts.find(a => a.id === d.properties[0].receivingAccountId) || d.bankAccounts[0];
   const prop = { property_id: P };
   const cleared = new Set(d.reconCleared || []);
   const clr = id => cleared.has(id) ? { cleared: true } : {};
   const tb = {};
   SCHEMA_TABLES.forEach(t => tb[t] = []);
-  tb.properties = v2.properties.map(r => ({ ...r }));
-  tb.rooms = v2.rooms.map(r => ({ ...r }));
-  ['charges', 'payment_allocations', 'members', 'audit_log'].forEach(t => tb[t] = v2[t].map(r => ({ ...r })));
-  // 銀行帳戶：收款帳號（舊：設定）、期初（舊：bank）
-  const s = d.settings || {}, b = d.bank || {};
-  tb.bank_accounts = v2.bank_accounts.map(a => {
-    if(a.id !== A.id) return { ...a };
-    const row = { id: a.id, name: a.name, active: a.active, ...mapTo(SPEC.account, s, ctx), ...mapTo(SPEC.bank, b, ctx) };
-    const st = stashOf(b, mapFrom(SPEC.bank, row, ctx));
-    if(st) row.legacy = { bank: st };
-    return row;
-  });
-  // 設定（收款帳號已經放到銀行帳戶）
+  tb.properties = d.properties.map(x => packRow(SPEC.properties, x, ctx));
+  tb.rooms = d.rooms.map(x => packRow(SPEC.rooms, x, ctx));
+  tb.bank_accounts = d.bankAccounts.map(x => packRow(SPEC.bankAccounts, x, ctx));
+  ['charges', 'payment_allocations', 'members', 'audit_log'].forEach(t => tb[t] = d.v2[t].map(r => ({ ...r })));
+  // 設定（每一棟一筆；收款帳號在銀行帳戶）
   {
+    const s = d.settings || {};
     const row = { id: 'S-' + P, ...prop, ...mapTo(SPEC.settings, s, ctx) };
-    const back = { ...mapFrom(SPEC.settings, row, ctx), ...mapFrom(SPEC.account, tb.bank_accounts.find(a => a.id === A.id), ctx) };
-    const st = stashOf(s, back);
+    const st = stashOf(s, mapFrom(SPEC.settings, row, ctx));
     if(st) row.legacy = st;
     tb.settings = [row];
   }
-  tb.tenants = (d.tenants || []).map(t => packRow(SPEC.tenants, t, ctx, prop));
+  // 房客目前住哪間（roomId）、最後住的房間（lastRoomId）由入住紀錄推算，不存（讀檔時再算出來）
+  tb.tenants = (d.tenants || []).map(t => { const { roomId, lastRoomId, ...rest } = t; return packRow(SPEC.tenants, rest, ctx, prop); });
   // 租約＋調價、續約、更正
-  (d.leases || []).forEach(l => {
-    tb.leases.push(packRow(SPEC.leases, l, ctx, prop, ['rateChanges', 'renewals', 'corrections']));
-    (l.rateChanges || []).forEach(c => tb.lease_rate_changes.push(packChild(SPEC.rateChanges, c, l.id, ctx)));
-    (l.renewals || []).forEach(n => tb.lease_events.push(packChild(SPEC.renewals, n, l.id, ctx, { kind: 'renew' })));
-    (l.corrections || []).forEach(c => tb.lease_events.push(packChild(SPEC.corrections, c, l.id, ctx, { kind: 'correct' })));
-  });
+  tb.leases = (d.leases || []).map(l => packRow(SPEC.leases, l, ctx, prop));
+  tb.lease_rate_changes = d.leaseRateChanges.map(c => packRow(SPEC.rateChanges, c, ctx));
+  tb.lease_events = d.leaseEvents.map(e => packRow(e.kind === 'correct' ? SPEC.corrections : SPEC.renewals, e, ctx));
   tb.stays = (d.stays || []).map(x => packRow(SPEC.stays, x, ctx, prop));
   // 電表、水表、抄表（沒有任何內容的表不存，需要時畫面會再建立）
   [['elec', d.meters], ['water', d.waterMeters]].forEach(([kind, store]) => {
@@ -205,10 +252,8 @@ function toTables(d){
   });
   tb.payments = (d.payments || []).map(x => packRow(SPEC.payments, x, ctx, { ...prop, ...clr(x.id) }));
   tb.refunds = (d.refunds || []).map(x => packRow(SPEC.refunds, x, ctx, { ...prop, ...clr(x.id) }));
-  EXPENSE_SOURCES.forEach(([src, category]) => (d[src] || []).forEach(x =>
-    tb.expenses.push(packRow(SPEC[src], x, ctx, { ...prop, category, ...clr(x.id) }))));
-  TEMPLATE_SOURCES.forEach(([src, category]) => (d[src] || []).forEach(x =>
-    tb.expense_templates.push(packRow(SPEC[src], x, ctx, { ...prop, category }))));
+  tb.expenses = d.expenses.map(x => packRow(SPEC[EXPENSE_SPEC[x.category] || 'maintenance'], x, ctx, { ...prop, ...clr(x.id) }));
+  tb.expense_templates = d.expenseTemplates.map(x => packRow(SPEC[TEMPLATE_SPEC[x.category] || 'maintTemplates'], x, ctx, prop));
   tb.equipment = (d.equipment || []).map(x => packRow(SPEC.equipment, x, ctx, { ...prop, ...clr(x.id) }));
   tb.bank_adjustments = (d.bankAdj || []).map(x => packRow(SPEC.bankAdj, x, ctx, { bank_account_id: A.id, ...clr(x.id) }));
   tb.reconciliations = (d.recons || []).map(x => packRow(SPEC.recons, x, ctx, { bank_account_id: A.id }));
@@ -225,45 +270,38 @@ function toTables(d){
   });
   return tb;
 }
-// 子資料（調價、續約、更正）：編號加上租約編號，避免不同租約的編號重複
-function packChild(spec, o, leaseId, ctx, extra = {}){
-  const row = { id: leaseId + '|' + o.id, lease_id: leaseId, ...extra, ...mapTo(spec, o, ctx) };
-  const st = stashOf(o, { id: o.id, ...mapFrom(spec, row, ctx) });
-  if(st) row.legacy = st;
-  return row;
-}
-const unpackChild = (spec, row, ctx) => applyStash({ id: row.id.slice(row.lease_id.length + 1), ...mapFrom(spec, row, ctx) }, row.legacy);
 
 // ---------- 新架構資料表 → 舊格式 data ----------
 function fromTables(tb){
   const T = t => (tb[t] || []).filter(r => !r.deleted_at);
-  const v2 = { properties: T('properties'), rooms: T('rooms'), bank_accounts: T('bank_accounts'),
-               charges: T('charges'), payment_allocations: T('payment_allocations'), members: T('members'), audit_log: tb.audit_log || [] };
-  const d = { v2 };
-  ensureV2(d);
-  const ctx = modelCtx(v2), P = v2.properties[0];
-  const A = v2.bank_accounts.find(a => a.id === P.receiving_account_id) || v2.bank_accounts[0];
-  // 收款帳戶的帳號、期初：舊畫面在「設定」裡改，以 d.settings、d.bank 為準；data.v2 裡只留名稱等其他欄位（避免兩份不一致）
-  v2.bank_accounts = v2.bank_accounts.map(a => { if(a.id !== A.id) return a;
-    const { bank_name, account_no, holder, opening_date, opening_balance, legacy, ...rest } = a; return rest; });
+  const ctx = modelCtx(T('rooms'));
+  const d = { v2: { charges: T('charges'), payment_allocations: T('payment_allocations'), members: T('members'), audit_log: tb.audit_log || [] } };
+  // 物件、房間、銀行帳戶（第 1 階段存的銀行帳戶 legacy.bank 是當時舊格式的期初，已經不用）
+  d.properties = T('properties').map(r => unpackRow(SPEC.properties, r, ctx));
+  d.rooms = T('rooms').map(r => unpackRow(SPEC.rooms, r, ctx));
+  d.bankAccounts = T('bank_accounts').map(r => { const { bank, ...st } = r.legacy || {}; return unpackRow(SPEC.bankAccounts, { ...r, legacy: Object.keys(st).length ? st : null }, ctx); });
+  ensureCore(d);
+  const A = d.bankAccounts.find(a => a.id === d.properties[0].receivingAccountId) || d.bankAccounts[0];
   const cleared = [];
   const note = (row, x) => { if(row.cleared) cleared.push(row.id); return x; };
-  // 設定、期初
+  // 設定
   const sRow = T('settings')[0];
-  d.settings = applyStash({ ...(sRow ? mapFrom(SPEC.settings, sRow, ctx) : {}), ...mapFrom(SPEC.account, A, ctx) }, sRow && sRow.legacy);
-  d.bank = applyStash(mapFrom(SPEC.bank, A, ctx), A.legacy && A.legacy.bank);
+  d.settings = applyStash(sRow ? mapFrom(SPEC.settings, sRow, ctx) : {}, sRow && sRow.legacy);
   d.tenants = T('tenants').map(r => unpackRow(SPEC.tenants, r, ctx));
-  // 租約＋調價、續約、更正
-  const byLease = (t, kind) => { const m = new Map(); T(t).filter(r => !kind || r.kind === kind).forEach(r => { if(!m.has(r.lease_id)) m.set(r.lease_id, []); m.get(r.lease_id).push(r); }); return m; };
-  const rc = byLease('lease_rate_changes'), rn = byLease('lease_events', 'renew'), co = byLease('lease_events', 'correct');
+  // 租約、調價、續約、更正
+  const CHILD_KEYS = ['rateChanges', 'renewals', 'corrections'];   // 第 1 階段記在 $absent 的這幾個欄位，第 2 階段起不在租約裡了
   d.leases = T('leases').map(r => {
-    const l = { id: r.id, ...mapFrom(SPEC.leases, r, ctx),
-      rateChanges: (rc.get(r.id) || []).map(x => unpackChild(SPEC.rateChanges, x, ctx)),
-      renewals: (rn.get(r.id) || []).map(x => unpackChild(SPEC.renewals, x, ctx)),
-      corrections: (co.get(r.id) || []).map(x => unpackChild(SPEC.corrections, x, ctx)) };
-    return applyStash(l, r.legacy);
+    let st = r.legacy;
+    if(st && st.$absent){ const ab = st.$absent.filter(k => !CHILD_KEYS.includes(k)); st = { ...st }; if(ab.length) st.$absent = ab; else delete st.$absent; }
+    return unpackRow(SPEC.leases, { ...r, legacy: st && Object.keys(st).length ? st : null }, ctx);
   });
+  d.leaseRateChanges = T('lease_rate_changes').map(r => unpackRow(SPEC.rateChanges, r, ctx));
+  d.leaseEvents = T('lease_events').map(r => unpackRow(r.kind === 'correct' ? SPEC.corrections : SPEC.renewals, r, ctx));
   d.stays = T('stays').map(r => unpackRow(SPEC.stays, r, ctx));
+  // 房客目前住哪間：還沒退租的入住紀錄（第一筆）；畫面程式還在讀 t.roomId，讀檔時算好放上去
+  const openRoom = new Map();
+  d.stays.forEach(s => { if(!s.moveOut && !s.needsCheck && !openRoom.has(s.tenantId)) openRoom.set(s.tenantId, s.roomId || ''); });
+  d.tenants.forEach(t => { const { roomId, lastRoomId, ...rest } = t; Object.keys(t).forEach(k => delete t[k]); Object.assign(t, rest, { roomId: openRoom.get(rest.id) || '' }); });
   // 電表、水表、抄表
   d.meters = {}; d.waterMeters = {};
   const readingsOf = new Map();
@@ -277,8 +315,8 @@ function fromTables(tb){
   });
   d.payments = T('payments').map(r => note(r, unpackRow(SPEC.payments, r, ctx)));
   d.refunds = T('refunds').map(r => note(r, unpackRow(SPEC.refunds, r, ctx)));
-  EXPENSE_SOURCES.forEach(([src, category]) => { d[src] = T('expenses').filter(r => r.category === category).map(r => note(r, unpackRow(SPEC[src], r, ctx))); });
-  TEMPLATE_SOURCES.forEach(([src, category]) => { d[src] = T('expense_templates').filter(r => r.category === category).map(r => unpackRow(SPEC[src], r, ctx)); });
+  d.expenses = T('expenses').map(r => note(r, unpackRow(SPEC[EXPENSE_SPEC[r.category] || 'maintenance'], r, ctx)));
+  d.expenseTemplates = T('expense_templates').map(r => unpackRow(SPEC[TEMPLATE_SPEC[r.category] || 'maintTemplates'], r, ctx));
   d.equipment = T('equipment').map(r => note(r, unpackRow(SPEC.equipment, r, ctx)));
   d.bankAdj = T('bank_adjustments').map(r => note(r, unpackRow(SPEC.bankAdj, r, ctx)));
   d.recons = T('reconciliations').map(r => unpackRow(SPEC.recons, r, ctx));

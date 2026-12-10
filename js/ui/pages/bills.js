@@ -11,14 +11,14 @@ function billChip(tp){
 }
 const billTypeOptions = cur => [...billTypesOf(), ...(cur && !billTypesOf().includes(cur) ? [cur] : [])]
   .map(tp => `<option ${cur===tp?'selected':''}>${esc(tp)}</option>`).join('');
-const BILL_LOCS = ['全棟', ...LOCATIONS];
+const billLocs = () => ['全棟', ...locationList()];
 let billType = 'all';
 let [billFrom, billTo] = presetRange('year');
 function renderBills(){
-  const base = data.bills.filter(b => inRange(b.date, billFrom, billTo));
+  const base = expensesOf('bill').filter(b => inRange(b.date, billFrom, billTo));
   const list = base.filter(b => billType === 'all' || b.type === billType).sort((a,b) => (b.date||'').localeCompare(a.date||''));
   const total = list.reduce((a,b)=>a+(Number(b.amount)||0),0), paid = list.reduce((a,b)=>a+paidOf(b),0);
-  const allTypes = [...new Set([...billTypesOf(), ...data.bills.map(b => b.type).filter(Boolean)])];
+  const allTypes = [...new Set([...billTypesOf(), ...expensesOf('bill').map(b => b.type).filter(Boolean)])];
   const byType = allTypes.map(tp => [tp, base.filter(b => b.type === tp).reduce((a,b)=>a+(Number(b.amount)||0),0)]).filter(x => x[1] > 0);
   const rows = list.map(b => {
     const left = (Number(b.amount)||0) - paidOf(b);
@@ -61,7 +61,7 @@ function openBillForm(b){
     <h3>${isNew ? '新增帳單' : '編輯帳單'}</h3>
     <div class="form" style="margin-top:12px">
       <label>類別<select id="b_type">${billTypeOptions(b.type)}</select></label>
-      <label>位置<select id="b_location">${BILL_LOCS.map(l => `<option ${ (b.location||'全棟')===l?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label>位置<select id="b_location">${billLocs().map(l => `<option ${ (b.location||'全棟')===l?'selected':''}>${l}</option>`).join('')}</select></label>
       <label>帳單期間（起）<input type="date" id="b_from" value="${esc(b.from)}"></label>
       <label>帳單期間（迄）<input type="date" id="b_to" value="${esc(b.to)}"></label>
       <label>帳單日期／繳費期限<input type="date" id="b_date" value="${esc(b.date || today())}"></label>
@@ -87,14 +87,14 @@ function saveBill(id){
   if(paid > amount){ if(!confirm('已付金額比金額還多，確定嗎？')) return; }
   const rec = { type:v('type'), location:v('location'), from:v('from'), to:v('to'), date:v('date'),
                 usage: v('usage') === '' ? '' : Number(v('usage')), amount, paid, vendor:v('vendor'), note:$('#b_note').value };
-  if(id) Object.assign(data.bills.find(b => b.id === id), rec);
-  else data.bills.push({ id:'b'+Date.now(), ...rec });
+  if(id) Object.assign(data.expenses.find(b => b.id === id), rec);
+  else data.expenses.push({ id:'b'+Date.now(), category:'bill', ...rec });
   save(); closeModal(); render();
 }
 function deleteBill(id){
-  const b = data.bills.find(x => x.id === id);
+  const b = data.expenses.find(x => x.id === id);
   if(!confirm(`確定刪除「${b.date} ${b.type} ${money(b.amount)}」這張帳單？`)) return;
-  data.bills = data.bills.filter(x => x.id !== id);
+  data.expenses = data.expenses.filter(x => x.id !== id);
   save(); closeModal(); render();
 }
 // 設定分頁：帳單類別
@@ -106,7 +106,7 @@ function addBillType(){
   data.settings.billTypes = [...types, name]; save(); render();
 }
 function removeBillType(name){
-  const used = data.bills.filter(b => b.type === name).length;
+  const used = expensesOf('bill').filter(b => b.type === name).length;
   if(billTypesOf().length <= 1){ alert('至少要保留一個類別'); return; }
   if(!confirm(used ? `「${name}」已經有 ${used} 筆帳單在用。刪除類別後，這些帳單會保留原本的類別名稱，只是新增帳單時不能再選它。確定刪除？` : `確定刪除類別「${name}」？`)) return;
   data.settings.billTypes = billTypesOf().filter(t => t !== name); save(); render();

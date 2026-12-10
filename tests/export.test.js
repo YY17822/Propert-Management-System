@@ -30,7 +30,7 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   if(process.env.SAVE_XLSX) require('fs').writeFileSync(process.env.SAVE_XLSX, xbuf);   // 想看產生的檔案：SAVE_XLSX=檔名 node tests/export.test.js
   const wb=new ExcelJS.Workbook(); await wb.xlsx.load(xbuf);
   const names=wb.worksheets.map(s=>s.name);
-  check('工作表：說明、帳款總覽、應收明細、每月收支（權責／現金），再加每一張原始資料表', ['說明','帳款總覽','應收明細','每月收支（權責）','每月收支（現金）','房客','租約','收款','抄表','設定與其他'].every(n=>names.includes(n)), names.join('、'));
+  check('工作表：說明、帳款總覽、應收明細、每月收支（權責／現金），再加每一張原始資料表', ['說明','帳款總覽','應收明細','每月收支（權責）','每月收支（現金）','房客','租約','收款','抄表','支出','設定'].every(n=>names.includes(n)), names.join('、'));
   const rowsOf=n=>{ const out=[]; wb.getWorksheet(n).eachRow(r=>out.push(r.values.slice(1))); return out; };
   const ov=rowsOf('帳款總覽'), wang=ov.find(r=>r[1]==='王小明');
   check('帳款總覽：王小明尚欠 8,175（和程式一樣）', wang && wang[5]===w.eval("accountOf(data.tenants.find(t=>t.id==='s1')).balance"), JSON.stringify(wang));
@@ -46,7 +46,7 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   const jsonText=await readBlob(downloads[0],'readAsText'), backupTables=JSON.stringify(JSON.parse(jsonText).tables);
   const restoreFrom=async(text,name='備份.json')=>{ w.eval('window.__f=null'); w.__f=new w.File([text],name,{type:'application/json'}); await w.eval('readRestoreFile(__f)'); };
   // 先把資料改亂：刪掉王小明的收款、新增一位房客、改設定
-  w.eval("data.payments=data.payments.filter(p=>p.tenantId!=='s1'); data.tenants.push({id:'ZZ',name:'多出來的人'}); data.settings.bankName='改過'; save(); currentPage='settings'; render()");
+  w.eval("data.payments=data.payments.filter(p=>p.tenantId!=='s1'); data.tenants.push({id:'ZZ',name:'多出來的人'}); receivingAccount().bankName='改過'; save(); currentPage='settings'; render()");
   await w.eval('flushSave()');
   check('設定頁有「從備份還原」', !!w.document.querySelector('[data-act="restoreBackup"]'));
   alerts.length=0; await restoreFrom('這不是 JSON');
@@ -68,7 +68,7 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   let lastConfirm=''; w.confirm=m=>{ lastConfirm=m; return true; };
   w.eval("click('[data-act=\"doRestore\"]')"); for(let i=0;i<50 && !alerts.some(a=>a.includes('已從')); i++) await new Promise(r=>setTimeout(r,50));
   check('最後再確認一次，還原完成', lastConfirm.includes('最後確認') && alerts.some(a=>a.includes('已從「套房管理備份_測試.json」還原')));
-  check('還原後資料和備份一模一樣（收款回來了、多出來的人不見了、設定還原）', JSON.stringify(w.eval('toTables(data)'))===backupTables && !w.eval("data.tenants.some(t=>t.id==='ZZ')") && w.eval('data.settings.bankName')!=='改過');
+  check('還原後資料和備份一模一樣（收款回來了、多出來的人不見了、設定還原）', JSON.stringify(w.eval('toTables(data)'))===backupTables && !w.eval("data.tenants.some(t=>t.id==='ZZ')") && w.eval('receivingAccount().bankName')!=='改過');
   await w.eval('flushSave()');
   const store={}; for(let i=0;i<w.localStorage.length;i++){ const k=w.localStorage.key(i); store[k]=w.localStorage.getItem(k); }
   const dom2=await JSDOM.fromURL(S.url('index.html'),{runScripts:'dangerously',resources:'usable',beforeParse(w2){ w2.alert=()=>{}; w2.indexedDB={open(){return {}}}; for(const [k,v] of Object.entries(store)) w2.localStorage.setItem(k,v); }});
@@ -89,11 +89,15 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   const tx=(x,sel)=>{ const e=x.document.querySelector(sel); return e?e.textContent.replace(/\s+/g,' '):''; };
 
   console.log('\n【舊格式（改資料結構前）的備份】');
-  const v1Tables=JSON.parse(w.eval('JSON.stringify(toTablesV1(fromTables(JSON.parse(\''+backupTables.replace(/\\/g,'\\\\').replace(/'/g,"\\'")+'\'))))'));
+  // 舊格式的備份：拿租約測試存下的情境資料（改資料結構前的記憶體格式），用舊格式的方式轉成資料表
+  const legacyData=require('fs').readFileSync(require('path').join(__dirname,'baseline','datasets','lease_000.json'),'utf8');
+  w.__legacy=legacyData; const v1Tables=JSON.parse(w.eval('JSON.stringify(toTablesV1(JSON.parse(__legacy)))'));
+  const legacyExp=['maintenance','opex','bills'].reduce((n,t)=>n+v1Tables[t].length,0);
   alerts.length=0; w.eval("data.tenants.push({id:'YY',name:'多的'}); save()"); await w.eval('flushSave()');
   w.confirm=()=>true; await restoreFrom(JSON.stringify({app:'園後街套房管理',version:88,tables:v1Tables}),'舊版備份.json');
   w.eval("click('[data-act=\"doRestore\"]')"); for(let i=0;i<50 && !alerts.some(a=>a.includes('已從')); i++) await new Promise(r=>setTimeout(r,50));
-  check('舊格式的備份也能還原，轉成新架構後和原本一樣', alerts.some(a=>a.includes('已從「舊版備份.json」還原')) && JSON.stringify(w.eval('toTables(data)'))===backupTables, alerts.slice(-1)[0]);
+  check('舊格式的備份也能還原：維護整修、管銷、帳單合成支出，房客、收款筆數一樣', alerts.some(a=>a.includes('已從「舊版備份.json」還原')) && w.eval('data.expenses.length')===legacyExp && w.eval('data.tenants.length')===v1Tables.tenants.length && w.eval('data.payments.length')===v1Tables.payments.length && w.eval('StoreState.mode')==='normal', alerts.slice(-1)[0]+` 支出 ${w.eval('data.expenses.length')}/${legacyExp}`);
+  await restoreFrom(jsonText,'套房管理備份_測試.json'); w.eval("click('[data-act=\"doRestore\"]')"); for(let i=0;i<50 && !alerts.some(a=>a.includes('已從「套房管理備份_測試')); i++) await new Promise(r=>setTimeout(r,50));
 
   console.log('\n【唯讀時從備份還原】');
   let r1=await bootWith({...store, 'suite:payments':'{壞掉了'});
@@ -127,5 +131,17 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   const r4=await bootWith(storeOf(r3b));
   await restoreIn(r4, jsonText, '完整的備份.json');
   check('之後再用完整的備份還原 → 全部回來', JSON.stringify(r4.eval('toTables(data)'))===backupTables && r4.eval('StoreState.mode')==='normal');
+  console.log('\n【收款帳戶（第 2 階段：收款帳號、期初改記在銀行帳戶）】');
+  const r5=await bootWith(store);
+  r5.eval("currentPage='settings'; render(); const el=document.querySelector('[data-acct=\"accountNo\"]'); el.value='999-888-777'; el.dispatchEvent(new Event('change',{bubbles:true}))");
+  check('設定頁改帳號 → 存進收款帳戶，不在設定裡', r5.eval('receivingAccount().accountNo')==='999-888-777' && !('bankAccount' in r5.eval('data.settings')));
+  r5.eval("openMessage('s2','overdue')");
+  check('催繳訊息的 {收款帳號} 用新的帳號', tx(r5,'#modalBox').includes('999-888-777'), tx(r5,'#modalBox').match(/匯款至：[^ ]* [^ ]*/)?.[0]);
+  r5.eval("closeModal(); currentPage='recon'; render(); const b=document.querySelector('[data-bank=\"openingBalance\"]'); b.value='12345'; b.dispatchEvent(new Event('change',{bubbles:true}))");
+  check('對帳頁改期初餘額 → 存進收款帳戶', r5.eval('receivingAccount().openingBalance')===12345 && r5.eval('bankOf().openingBalance')===12345);
+  await r5.eval('flushSave()'); const ba5=JSON.parse(storeOf(r5)['suite:bank_accounts'])[0];
+  check('存檔後銀行帳戶表有帳號和期初', ba5.account_no==='999-888-777' && ba5.opening_balance===12345, JSON.stringify(ba5));
+  const r6=await bootWith(storeOf(r5));
+  check('重新開啟還在', r6.eval('receivingAccount().accountNo')==='999-888-777' && r6.eval('bankOf().openingBalance')===12345);
   console.log(ok?'\n全部通過':'\n有失敗'); S.close(); process.exit(ok?0:1);
 })();

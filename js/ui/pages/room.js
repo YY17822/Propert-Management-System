@@ -53,7 +53,7 @@ function owedParts(acc){
   return Object.entries(m).map(([k, v]) => `${k} ${money(v)}`).join('、');
 }
 function renderRoom(){
-  const cards = ROOMS.map(no => {
+  const cards = roomList().map(no => {
     // 住在這間的房客，看「這段入住」所屬的合約（換房途中，房客可能已經簽了別間的新約）
     const t = tenantInRoom(no), acc = t ? accountOf(t) : null, stay = t ? openStayOf(t.id) : null;
     const l = t ? (leaseOfStay(stay) || L(t)) : {}, next = t ? currentLease(t) : null, now = today();
@@ -105,9 +105,9 @@ function renderRoom(){
           <button class="btn sm" data-act="openAccount" data-id="${t.id}">看帳款</button></div>` : ''}
     </div>`;
   }).join('');
-  const used = ROOMS.filter(tenantInRoom).length;
+  const used = roomList().filter(tenantInRoom).length;
   return `${roomCheckBanner()}${notYetBanner(false)}${leaseBanner()}
-    <div class="toolbar"><h2>Room</h2><span class="muted small">出租中 ${used} / ${ROOMS.length} 間</span></div>
+    <div class="toolbar"><h2>Room</h2><span class="muted small">出租中 ${used} / ${roomList().length} 間</span></div>
     <div class="room-grid">${cards}</div>`;
 }
 // 選擇要放入房間的房客：還沒住在房間、合約還沒結束、合約就是這間房（或合約還沒指定房間）

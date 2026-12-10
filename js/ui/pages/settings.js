@@ -2,7 +2,7 @@
    設定分頁
    ========================================================= */
 function renderSettings(){
-  const st = settingsOf();
+  const st = settingsOf(), ba = receivingAccount();
   const sample = data.tenants.find(t => !t.archived && t.roomId);
   const chips = PLACEHOLDERS.map(([k,d]) => `<button class="ph-chip" data-act="insertPh" data-v="${k}" title="${d}">${k}</button>`).join('');
   return `
@@ -11,9 +11,9 @@ function renderSettings(){
       <div class="person">
         <div class="section" style="margin-top:0">收款帳號（會放進訊息的 {收款帳號}）</div>
         <div class="form">
-          <label>銀行<input data-set="bankName" value="${esc(st.bankName)}" placeholder="例如：台灣銀行（004）"></label>
-          <label>帳號<input data-set="bankAccount" value="${esc(st.bankAccount)}"></label>
-          <label class="full">戶名<input data-set="bankHolder" value="${esc(st.bankHolder)}"></label>
+          <label>銀行<input data-acct="bankName" value="${esc(ba.bankName)}" placeholder="例如：台灣銀行（004）"></label>
+          <label>帳號<input data-acct="accountNo" value="${esc(ba.accountNo)}"></label>
+          <label class="full">戶名<input data-acct="holder" value="${esc(ba.holder)}"></label>
         </div>
         <div class="section">提醒時機</div>
         <div class="form">

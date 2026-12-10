@@ -13,9 +13,9 @@ const typeChip = tp => { const [fg,bg] = TYPE_COLORS[tp] || TYPE_COLORS['其他'
 const typeOptions = cur => [...MAINT_TYPES, ...(cur && !MAINT_TYPES.includes(cur) ? [cur] : [])]
   .map(tp => `<option ${cur===tp?'selected':''}>${tp}</option>`).join('');
 function renderMaint(){
-  const base = data.maintenance.filter(m => (maintFilter === 'all' || m.location === maintFilter) && inRange(m.date, maintFrom, maintTo));
+  const base = expensesOf('maint').filter(m => (maintFilter === 'all' || m.location === maintFilter) && inRange(m.date, maintFrom, maintTo));
   const list = base.filter(m => maintType === 'all' || m.type === maintType).sort((a,b) => (b.date||'').localeCompare(a.date||''));
-  const allTypes = [...new Set([...MAINT_TYPES, ...data.maintenance.map(m => m.type).filter(Boolean)])];
+  const allTypes = [...new Set([...MAINT_TYPES, ...expensesOf('maint').map(m => m.type).filter(Boolean)])];
   const total = list.reduce((a,m)=>a+(Number(m.amount)||0),0), paid = list.reduce((a,m)=>a+paidOf(m),0);
   // 依類別：用「不篩類別」的資料算，點一下可以切換篩選
   const byType = allTypes.map(tp => [tp, base.filter(m => m.type === tp).reduce((a,m)=>a+(Number(m.amount)||0),0)]).filter(x => x[1] > 0);
@@ -34,8 +34,8 @@ function renderMaint(){
   return `
     <div class="toolbar">
       <h2>維護整修</h2>
-      <select id="maintFilter" class="tool-select"><option value="all">全部位置</option>${LOCATIONS.map(l => `<option ${maintFilter===l?'selected':''}>${l}</option>`).join('')}</select>
-      <button class="btn" data-act="openTemplates">📋 常用樣板（${data.maintTemplates.length}）</button>
+      <select id="maintFilter" class="tool-select"><option value="all">全部位置</option>${locationList().map(l => `<option ${maintFilter===l?'selected':''}>${l}</option>`).join('')}</select>
+      <button class="btn" data-act="openTemplates">📋 常用樣板（${templatesOf('maint').length}）</button>
       <button class="btn primary" data-act="newMaint">＋ 新增紀錄</button>
     </div>
     <div class="filter-bar">
@@ -63,16 +63,16 @@ function equipOptions(loc, selected){
 // 新增／編輯紀錄（m.fromTemplate：從樣板帶入時的預設值）
 function openMaintForm(m){
   const isNew = !m || !m.id;
-  m = m || { location: maintFilter === 'all' ? LOCATIONS[0] : maintFilter, date: today(), type:'維修' };
+  m = m || { location: maintFilter === 'all' ? locationList()[0] : maintFilter, date: today(), type:'維修' };
   openModal(`
     <h3>${isNew ? '新增維護整修紀錄' : '編輯紀錄'}</h3>
-    ${isNew && data.maintTemplates.length ? `
+    ${isNew && templatesOf('maint').length ? `
       <div class="tpl-pick"><span class="small muted">從樣板帶入：</span>
         <select id="m_template" class="tool-select"><option value="">（選擇樣板）</option>
-          ${data.maintTemplates.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div>` : ''}
+          ${templatesOf('maint').map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div>` : ''}
     <div class="form" style="margin-top:12px">
       <label>日期<input type="date" id="m_date" value="${esc(m.date || today())}"></label>
-      <label>位置<select id="m_location">${LOCATIONS.map(l => `<option ${m.location===l?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label>位置<select id="m_location">${locationList().map(l => `<option ${m.location===l?'selected':''}>${l}</option>`).join('')}</select></label>
       <label>類別<select id="m_type">${typeOptions(m.type)}</select></label>
       <label>相關設備（選填）<select id="m_equip">${equipOptions(m.location, m.equipmentId)}</select></label>
       <label class="full"><span>項目 <span class="req">*</span></span><input id="m_item" value="${esc(m.item)}" placeholder="例如：冷氣清洗、補冷媒"></label>
@@ -90,7 +90,7 @@ function openMaintForm(m){
 }
 // 選了樣板 → 把樣板內容填進表單（日期維持今天）
 function applyTemplate(tid){
-  const t = data.maintTemplates.find(x => x.id === tid); if(!t) return;
+  const t = data.expenseTemplates.find(x => x.id === tid); if(!t) return;
   $('#m_location').value = t.location; $('#m_equip').innerHTML = equipOptions(t.location, t.equipmentId || '');
   $('#m_type').innerHTML = typeOptions(t.type); $('#m_item').value = t.item || '';
   $('#m_amount').value = t.amount ?? ''; $('#m_vendor').value = t.vendor || ''; $('#m_note').value = t.note || '';
@@ -103,19 +103,19 @@ function saveMaint(id){
   if(amount !== '' && paid > amount){ if(!confirm('已付金額比金額還多，確定嗎？')) return; }
   const rec = { date:v('date'), location:v('location'), type:v('type'), equipmentId:v('equip'), item:v('item'),
                 amount, paid, vendor:v('vendor'), note:$('#m_note').value };
-  if(id) Object.assign(data.maintenance.find(m => m.id === id), rec);
-  else data.maintenance.push({ id:'m'+Date.now(), ...rec });
+  if(id) Object.assign(data.expenses.find(m => m.id === id), rec);
+  else data.expenses.push({ id:'m'+Date.now(), category:'maint', ...rec });
   save(); closeModal(); render();
 }
 function deleteMaint(id){
-  const m = data.maintenance.find(x => x.id === id);
+  const m = data.expenses.find(x => x.id === id);
   if(!confirm(`確定刪除「${m.date} ${m.location} ${m.item}」？`)) return;
-  data.maintenance = data.maintenance.filter(x => x.id !== id);
+  data.expenses = data.expenses.filter(x => x.id !== id);
   save(); closeModal(); render();
 }
 // ---------- 常用樣板 ----------
 function openTemplates(){
-  const rows = data.maintTemplates.map(t => `
+  const rows = templatesOf('maint').map(t => `
     <div class="tpl-item">
       <div><b>${esc(t.name)}</b>
         <div class="small muted">${esc(t.location)}・${esc(t.type)}・${esc(t.item)}${t.amount !== '' && t.amount != null ? '・' + money(t.amount) : ''}${t.vendor ? '・' + esc(t.vendor) : ''}</div></div>
@@ -134,12 +134,12 @@ function openTemplates(){
     </div>`);
 }
 function openTemplateForm(t){
-  t = t || { location: LOCATIONS[LOCATIONS.length-1], type:'清潔' };
+  t = t || { location: locationList().at(-1), type:'清潔' };
   openModal(`
     <h3>${t.id ? '編輯樣板' : '新增樣板'}</h3>
     <div class="form" style="margin-top:12px">
       <label class="full"><span>樣板名稱 <span class="req">*</span></span><input id="t_name" value="${esc(t.name)}" placeholder="例如：每月公共區域清潔"></label>
-      <label>位置<select id="t_location">${LOCATIONS.map(l => `<option ${t.location===l?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label>位置<select id="t_location">${locationList().map(l => `<option ${t.location===l?'selected':''}>${l}</option>`).join('')}</select></label>
       <label>類別<select id="t_type">${typeOptions(t.type)}</select></label>
       <label class="full">項目<input id="t_item" value="${esc(t.item)}"></label>
       <label>金額<input type="number" min="0" id="t_amount" value="${esc(t.amount)}"></label>
@@ -156,14 +156,14 @@ function saveTemplate(id){
   if(!v('name')){ alert('請輸入樣板名稱'); return; }
   const rec = { name:v('name'), location:v('location'), type:v('type'), item:v('item'),
                 amount: v('amount') === '' ? '' : Number(v('amount')), vendor:v('vendor'), note:$('#t_note').value };
-  if(id) Object.assign(data.maintTemplates.find(t => t.id === id), rec);
-  else data.maintTemplates.push({ id:'t'+Date.now(), ...rec });
+  if(id) Object.assign(data.expenseTemplates.find(t => t.id === id), rec);
+  else data.expenseTemplates.push({ id:'t'+Date.now(), category:'maint', ...rec });
   save(); render(); openTemplates();
 }
 function deleteTemplate(id){
-  const t = data.maintTemplates.find(x => x.id === id);
+  const t = data.expenseTemplates.find(x => x.id === id);
   if(!confirm(`確定刪除樣板「${t.name}」？（已經用樣板建立的紀錄不受影響）`)) return;
-  data.maintTemplates = data.maintTemplates.filter(x => x.id !== id);
+  data.expenseTemplates = data.expenseTemplates.filter(x => x.id !== id);
   save(); render(); openTemplates();
 }
 // 從目前表單另存為樣板
@@ -172,7 +172,7 @@ function saveAsTemplate(){
   if(!item){ alert('請先填寫項目'); return; }
   const name = prompt('樣板名稱：', `${$('#m_location').value} ${item}`);
   if(!name) return;
-  data.maintTemplates.push({ id:'t'+Date.now(), name:name.trim(), location:$('#m_location').value, type:$('#m_type').value,
+  data.expenseTemplates.push({ id:'t'+Date.now(), category:'maint', name:name.trim(), location:$('#m_location').value, type:$('#m_type').value,
     item, amount: $('#m_amount').value === '' ? '' : Number($('#m_amount').value), vendor:$('#m_vendor').value.trim(),
     note:$('#m_note').value, equipmentId:$('#m_equip').value });
   save(); render(); alert(`已存成樣板「${name.trim()}」`);

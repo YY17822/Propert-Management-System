@@ -7,13 +7,18 @@
 //   物件還是同一個，呼叫的地方拿著的參照不會失效
 function trialChange(t, change, fn){
   const keep = list => (list || []).map(o => [o, JSON.stringify(o)]);
-  const snapT = JSON.stringify(t), stays = data.stays, leases = data.leases, ks = keep(data.stays), kl = keep(data.leases);
+  const snapT = JSON.stringify(t);
+  // 會被試算改到的表：入住紀錄、租約、租約調價、續約／更正（第 2 階段起是獨立的表）
+  const lists = ['stays', 'leases', 'leaseRateChanges', 'leaseEvents'].map(k => ({ k, arr: data[k], kept: keep(data[k]) }));
   change();
   try{ return fn(); }
   finally{
     Object.keys(t).forEach(k => delete t[k]); Object.assign(t, JSON.parse(snapT));
-    data.stays = stays; stays.length = 0; ks.forEach(([o, j]) => { Object.keys(o).forEach(k => delete o[k]); Object.assign(o, JSON.parse(j)); stays.push(o); });
-    data.leases = leases; leases.length = 0; kl.forEach(([o, j]) => { Object.keys(o).forEach(k => delete o[k]); Object.assign(o, JSON.parse(j)); leases.push(o); });
+    lists.forEach(({ k, arr, kept }) => {
+      if(!arr) return;
+      data[k] = arr; arr.length = 0;
+      kept.forEach(([o, j]) => { Object.keys(o).forEach(x => delete o[x]); Object.assign(o, JSON.parse(j)); arr.push(o); });
+    });
   }
 }
 // 改日期後，改過自訂金額的那一期期間變了（例如解約日改了，最後一期從 11/01～11/15 變成 11/01～11/20）

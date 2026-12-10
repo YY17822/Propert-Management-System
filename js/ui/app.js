@@ -93,7 +93,7 @@ const ACTIONS = {
   billRange:    el => { [billFrom, billTo] = presetRange(el.dataset.v); render(); },
   billTypePick: el => { billType = billType === el.dataset.v ? 'all' : el.dataset.v; render(); },
   newBill:      () => openBillForm(),
-  editBill:     el => openBillForm(data.bills.find(b => b.id === el.dataset.id)),
+  editBill:     el => openBillForm(data.expenses.find(b => b.id === el.dataset.id)),
   saveBill:     el => saveBill(el.dataset.id),
   deleteBill:   el => deleteBill(el.dataset.id),
   billPaidAll:  () => { $('#b_paid').value = $('#b_amount').value; },
@@ -106,14 +106,14 @@ const ACTIONS = {
   opexRange:    el => { [opexFrom, opexTo] = presetRange(el.dataset.v); render(); },
   opexTypePick: el => { opexType = opexType === el.dataset.v ? 'all' : el.dataset.v; render(); },
   newOpex:      () => openOpexForm(),
-  editOpex:     el => openOpexForm(data.opex.find(x => x.id === el.dataset.id)),
+  editOpex:     el => openOpexForm(data.expenses.find(x => x.id === el.dataset.id)),
   saveOpex:     el => saveOpex(el.dataset.id),
   deleteOpex:   el => deleteOpex(el.dataset.id),
   opexPaidAll:  () => { $('#o_paid').value = $('#o_amount').value; },
   opexSaveAsTemplate: () => opexSaveAsTemplate(),
   openOpexTemplates:  () => openOpexTemplates(),
   newOpexTemplate:    () => openOpexTemplateForm(),
-  editOpexTemplate:   el => openOpexTemplateForm(data.opexTemplates.find(t => t.id === el.dataset.id)),
+  editOpexTemplate:   el => openOpexTemplateForm(data.expenseTemplates.find(t => t.id === el.dataset.id)),
   saveOpexTemplate:   el => saveOpexTemplate(el.dataset.id),
   deleteOpexTemplate: el => deleteOpexTemplate(el.dataset.id),
   openMessage:  el => openMessage(el.dataset.id),
@@ -126,11 +126,11 @@ const ACTIONS = {
   saveAsTemplate: () => saveAsTemplate(),
   openTemplates:() => openTemplates(),
   newTemplate:  () => openTemplateForm(),
-  editTemplate: el => openTemplateForm(data.maintTemplates.find(t => t.id === el.dataset.id)),
+  editTemplate: el => openTemplateForm(data.expenseTemplates.find(t => t.id === el.dataset.id)),
   saveTemplate: el => saveTemplate(el.dataset.id),
   deleteTemplate: el => deleteTemplate(el.dataset.id),
   useTemplate:  el => { openMaintForm(); $('#m_template').value = el.dataset.id; applyTemplate(el.dataset.id); },
-  editMaint:    el => openMaintForm(data.maintenance.find(m => m.id === el.dataset.id)),
+  editMaint:    el => openMaintForm(data.expenses.find(m => m.id === el.dataset.id)),
   saveMaint:    el => saveMaint(el.dataset.id),
   deleteMaint:  el => deleteMaint(el.dataset.id),
   addRate:      el => addRate(el.dataset.id),
@@ -207,8 +207,9 @@ document.addEventListener('change', e => {
   if(el.id === 'r_lease'){ pickRefundLease(); return; }
   if(el.id === 'sg_startDate' || el.id === 'sg_endDate'){ updateSignRooms(); return; }
   if(el.id === 'billFrom'){ billFrom = el.value; render(); return; }
-  if(el.dataset.bank){ data.bank = data.bank || {}; const k = el.dataset.bank;
-    data.bank[k] = k === 'openingBalance' ? Number(el.value)||0 : el.value; save(); render(); return; }
+  if(el.dataset.bank){ const a = receivingAccount(), k = el.dataset.bank;   // 對帳：起始日、期初餘額 → 收款帳戶
+    if(k === 'openingBalance') a.openingBalance = Number(el.value)||0; else a.openingDate = el.value; save(); render(); return; }
+  if(el.dataset.acct){ receivingAccount()[el.dataset.acct] = el.value; save(); render(); return; }   // 設定：收款帳號 → 收款帳戶
   if(el.id === 'reconDate'){ reconDate = el.value || today(); render(); return; }
   if(el.id === 'reconBank'){ reconBankInput = el.value; render(); return; }
   if(el.id === 'ledgerFrom'){ ledgerFrom = el.value; render(); return; }

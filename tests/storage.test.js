@@ -13,10 +13,12 @@ async function boot(file, store={}){
   return {w, errs};
 }
 const dump=w=>{ const o={}; for(let i=0;i<w.localStorage.length;i++){ const k=w.localStorage.key(i); o[k]=w.localStorage.getItem(k);} return o; };
-const dropEmptyMeters=d=>{ d=JSON.parse(JSON.stringify(d)); ['meters','waterMeters'].forEach(k=>{ for(const r in d[k]||{}){ const m=d[k][r]; if((m.initial===''||m.initial==null)&&!m.initialDate&&!(m.readings||[]).length) delete d[k][r]; } }); return d; };
+const dropEmptyMeters=d=>{ d=JSON.parse(JSON.stringify(d)); (d.tenants||[]).forEach(t=>{ delete t.lastRoomId; t.roomId=t.roomId||""; });   /* 最後住的房間由入住紀錄推算，不存（第 2 階段起） */ ['meters','waterMeters'].forEach(k=>{ for(const r in d[k]||{}){ const m=d[k][r]; if((m.initial===''||m.initial==null)&&!m.initialDate&&!(m.readings||[]).length) delete d[k][r]; } }); return d; };
 const canon=x=>JSON.stringify(dropEmptyMeters(x),(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
 const PAGES=['room','tenant','meter','water','account','equip','maint','opex','bills','report','recon','notebook','settings'];
-const screens=w=>{ const out=[]; for(const p of PAGES){ w.eval(`currentPage='${p}';render()`); out.push(w.document.getElementById('view').innerHTML); }
+// 第 2 階段起刻意改的地方：設定頁的收款帳號改寫到銀行帳戶（data-acct），比對畫面時換回舊名稱
+const sameNames=h=>h.replace(/data-acct="bankName"/g,'data-set="bankName"').replace(/data-acct="accountNo"/g,'data-set="bankAccount"').replace(/data-acct="holder"/g,'data-set="bankHolder"');
+const screens=w=>{ const out=[]; for(const p of PAGES){ w.eval(`currentPage='${p}';render()`); out.push(sameNames(w.document.getElementById('view').innerHTML)); }
   for(const id of w.eval("data.tenants.map(t=>t.id)")){ w.eval(`openAccount('${id}')`); out.push(w.document.getElementById('modalBox').innerHTML); } return out; };
 const MUTATE=[
  "loadSample()",

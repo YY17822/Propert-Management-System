@@ -96,10 +96,10 @@ function reportEntries(basis){   // basis：accrual 權責／due 按應收日／
     });
   });
   data.equipment.forEach(e => out.push({ date:e.purchaseDate, kind:'equip', amount:Number(e.price)||0, room:e.location, sub:e.name }));
-  data.maintenance.forEach(m => out.push({ date:m.date, kind:'maint', amount: cash ? paidOf(m) : (Number(m.amount)||0), room:m.location, sub:m.type }));
-  data.opex.forEach(x => out.push({ date:x.date, kind:'opex', amount: cash ? paidOf(x) : (Number(x.amount)||0), room:'', sub:x.type }));
+  expensesOf('maint').forEach(m => out.push({ date:m.date, kind:'maint', amount: cash ? paidOf(m) : (Number(m.amount)||0), room:m.location, sub:m.type }));
+  expensesOf('opex').forEach(x => out.push({ date:x.date, kind:'opex', amount: cash ? paidOf(x) : (Number(x.amount)||0), room:'', sub:x.type }));
   // 帳單：權責 → 依帳單期間攤；按應收日 → 帳單日期；現金 → 已付金額算在帳單日期
-  data.bills.forEach(b => {
+  expensesOf('bill').forEach(b => {
     const room = b.location || '全棟';
     if(cash) out.push({ date:b.date, kind:'bill', amount:paidOf(b), room, sub:b.type });
     else if(due || !b.from || !b.to) out.push({ date:b.date, kind:'bill', amount:Number(b.amount)||0, room, sub:b.type });

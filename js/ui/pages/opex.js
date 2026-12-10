@@ -14,10 +14,10 @@ let opexType = 'all';
 let [opexFrom, opexTo] = presetRange('year');   // 預設看今年
 
 function renderOpex(){
-  const base = data.opex.filter(x => inRange(x.date, opexFrom, opexTo));
+  const base = expensesOf('opex').filter(x => inRange(x.date, opexFrom, opexTo));
   const list = base.filter(x => opexType === 'all' || x.type === opexType).sort((a,b) => (b.date||'').localeCompare(a.date||''));
   const total = list.reduce((a,x)=>a+(Number(x.amount)||0),0), paid = list.reduce((a,x)=>a+paidOf(x),0);
-  const allTypes = [...new Set([...opexTypesOf(), ...data.opex.map(x => x.type).filter(Boolean)])];
+  const allTypes = [...new Set([...opexTypesOf(), ...expensesOf('opex').map(x => x.type).filter(Boolean)])];
   const byType = allTypes.map(tp => [tp, base.filter(x => x.type === tp).reduce((a,x)=>a+(Number(x.amount)||0),0)]).filter(x => x[1] > 0);
   const rows = list.map(x => {
     const left = (Number(x.amount)||0) - paidOf(x);
@@ -32,7 +32,7 @@ function renderOpex(){
   return `
     <div class="toolbar">
       <h2>管銷</h2>
-      <button class="btn" data-act="openOpexTemplates">📋 常用樣板（${data.opexTemplates.length}）</button>
+      <button class="btn" data-act="openOpexTemplates">📋 常用樣板（${templatesOf('opex').length}）</button>
       <button class="btn primary" data-act="newOpex">＋ 新增紀錄</button>
     </div>
     <div class="filter-bar">
@@ -57,10 +57,10 @@ function openOpexForm(x){
   x = x || { date: today(), type: opexTypesOf()[0] };
   openModal(`
     <h3>${isNew ? '新增管銷紀錄' : '編輯管銷紀錄'}</h3>
-    ${isNew && data.opexTemplates.length ? `
+    ${isNew && templatesOf('opex').length ? `
       <div class="tpl-pick"><span class="small muted">從樣板帶入：</span>
         <select id="o_template" class="tool-select"><option value="">（選擇樣板）</option>
-          ${data.opexTemplates.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div>` : ''}
+          ${templatesOf('opex').map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div>` : ''}
     <div class="form" style="margin-top:12px">
       <label>日期<input type="date" id="o_date" value="${esc(x.date || today())}"></label>
       <label>類別<select id="o_type">${opexTypeOptions(x.type)}</select></label>
@@ -78,7 +78,7 @@ function openOpexForm(x){
     </div>`);
 }
 function applyOpexTemplate(tid){
-  const t = data.opexTemplates.find(x => x.id === tid); if(!t) return;
+  const t = data.expenseTemplates.find(x => x.id === tid); if(!t) return;
   $('#o_type').innerHTML = opexTypeOptions(t.type); $('#o_item').value = t.item || '';
   $('#o_amount').value = t.amount ?? ''; $('#o_vendor').value = t.vendor || ''; $('#o_note').value = t.note || '';
 }
@@ -89,19 +89,19 @@ function saveOpex(id){
   const amount = v('amount') === '' ? '' : Number(v('amount')), paid = v('paid') === '' ? 0 : Number(v('paid'));
   if(amount !== '' && paid > amount){ if(!confirm('已付金額比金額還多，確定嗎？')) return; }
   const rec = { date:v('date'), type:v('type'), item:v('item'), amount, paid, vendor:v('vendor'), note:$('#o_note').value };
-  if(id) Object.assign(data.opex.find(x => x.id === id), rec);
-  else data.opex.push({ id:'o'+Date.now(), ...rec });
+  if(id) Object.assign(data.expenses.find(x => x.id === id), rec);
+  else data.expenses.push({ id:'o'+Date.now(), category:'opex', ...rec });
   save(); closeModal(); render();
 }
 function deleteOpex(id){
-  const x = data.opex.find(r => r.id === id);
+  const x = data.expenses.find(r => r.id === id);
   if(!confirm(`確定刪除「${x.date} ${x.item}」？`)) return;
-  data.opex = data.opex.filter(r => r.id !== id);
+  data.expenses = data.expenses.filter(r => r.id !== id);
   save(); closeModal(); render();
 }
 // ---------- 管銷常用樣板 ----------
 function openOpexTemplates(){
-  const rows = data.opexTemplates.map(t => `
+  const rows = templatesOf('opex').map(t => `
     <div class="tpl-item">
       <div><b>${esc(t.name)}</b>
         <div class="small muted">${esc(t.type)}・${esc(t.item)}${t.amount !== '' && t.amount != null ? '・' + money(t.amount) : ''}${t.vendor ? '・' + esc(t.vendor) : ''}</div></div>
@@ -140,14 +140,14 @@ function saveOpexTemplate(id){
   const v = k => $('#ot_' + k).value.trim();
   if(!v('name')){ alert('請輸入樣板名稱'); return; }
   const rec = { name:v('name'), type:v('type'), item:v('item'), amount: v('amount') === '' ? '' : Number(v('amount')), vendor:v('vendor'), note:$('#ot_note').value };
-  if(id) Object.assign(data.opexTemplates.find(t => t.id === id), rec);
-  else data.opexTemplates.push({ id:'ot'+Date.now(), ...rec });
+  if(id) Object.assign(data.expenseTemplates.find(t => t.id === id), rec);
+  else data.expenseTemplates.push({ id:'ot'+Date.now(), category:'opex', ...rec });
   save(); render(); openOpexTemplates();
 }
 function deleteOpexTemplate(id){
-  const t = data.opexTemplates.find(x => x.id === id);
+  const t = data.expenseTemplates.find(x => x.id === id);
   if(!confirm(`確定刪除樣板「${t.name}」？（已經用樣板建立的紀錄不受影響）`)) return;
-  data.opexTemplates = data.opexTemplates.filter(x => x.id !== id);
+  data.expenseTemplates = data.expenseTemplates.filter(x => x.id !== id);
   save(); render(); openOpexTemplates();
 }
 function opexSaveAsTemplate(){
@@ -155,7 +155,7 @@ function opexSaveAsTemplate(){
   if(!item){ alert('請先填寫項目'); return; }
   const name = prompt('樣板名稱：', item);
   if(!name) return;
-  data.opexTemplates.push({ id:'ot'+Date.now(), name:name.trim(), type:$('#o_type').value, item,
+  data.expenseTemplates.push({ id:'ot'+Date.now(), category:'opex', name:name.trim(), type:$('#o_type').value, item,
     amount: $('#o_amount').value === '' ? '' : Number($('#o_amount').value), vendor:$('#o_vendor').value.trim(), note:$('#o_note').value });
   save(); render(); alert(`已存成樣板「${name.trim()}」`);
 }
@@ -168,7 +168,7 @@ function addOpexType(){
   data.settings.opexTypes = [...types, name]; save(); render();
 }
 function removeOpexType(name){
-  const used = data.opex.filter(x => x.type === name).length, tpl = (data.opexTemplates || []).filter(x => x.type === name).length;
+  const used = expensesOf('opex').filter(x => x.type === name).length, tpl = templatesOf('opex').filter(x => x.type === name).length;
   if(opexTypesOf().length <= 1){ alert('至少要保留一個類別'); return; }
   const usedText = [used ? `${used} 筆管銷` : '', tpl ? `${tpl} 個樣板` : ''].filter(Boolean).join('、');
   if(!confirm(usedText ? `「${name}」已經有 ${usedText}在用。刪除類別後，這些紀錄會保留原本的類別名稱，只是新增時不能再選它。確定刪除？` : `確定刪除類別「${name}」？`)) return;

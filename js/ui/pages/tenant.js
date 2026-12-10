@@ -39,8 +39,8 @@ function personCard(t){
         <dt>押金</dt><dd>${money(l.deposit)}</dd>
       </dl>
       ${periodDayNote(l) ? `<div class="small muted" style="margin-top:4px">📅 ${esc(periodDayNote(l))}</div>` : ''}
-      ${(l.renewals || []).length ? `<div class="small muted" style="margin-top:4px">續約紀錄：${l.renewals.map(r => `${esc(r.date)} 續到 ${esc(r.toEnd)}${[r.rent !== '' && r.rent != null ? `月租 ${money(r.rent)}` : '', r.payCycle !== undefined ? PAY_CYCLE[r.payCycle] : '', r.utilMode !== undefined ? '水電' + UTIL_MODE[r.utilMode] : ''].filter(Boolean).map(x => `（${x}）`).join('')}`).join('、')}</div>` : ''}
-      ${(l.corrections || []).length ? `<div class="small muted" style="margin-top:2px">更正紀錄：${l.corrections.map(c => `${esc(c.date)} ${esc(c.what)}（${esc(c.reason)}）`).join('、')}</div>` : ''}
+      ${leaseRenewals(l).length ? `<div class="small muted" style="margin-top:4px">續約紀錄：${leaseRenewals(l).map(r => `${esc(r.date)} 續到 ${esc(r.toEnd)}${[r.rent !== '' && r.rent != null ? `月租 ${money(r.rent)}` : '', r.payCycle !== undefined ? PAY_CYCLE[r.payCycle] : '', r.utilMode !== undefined ? '水電' + UTIL_MODE[r.utilMode] : ''].filter(Boolean).map(x => `（${x}）`).join('')}`).join('、')}</div>` : ''}
+      ${leaseCorrections(l).length ? `<div class="small muted" style="margin-top:2px">更正紀錄：${leaseCorrections(l).map(c => `${esc(c.date)} ${esc(c.what)}（${esc(c.reason)}）`).join('、')}</div>` : ''}
       ${others.length ? `<div class="small muted" style="margin-top:4px">其他合約：${others.map(o => `${esc(o.roomId || '—')} ${esc(o.startDate)}～${esc(o.terminatedAt || o.endDate || '')}（${LEASE_STATE[leaseState(o)]}）`
           + (t.archived || o.completedAt ? '' : ` <button class="btn sm" data-act="correctLease" data-id="${t.id}" data-lease="${o.id}" title="起租日、到期日打錯時使用">更正</button>`)
           + (t.archived ? '' : leaseState(o) === 'ended' ? ` <button class="btn sm" data-act="completeLease" data-lease="${o.id}">完成合約</button>`
@@ -173,7 +173,7 @@ function saveTenant(id){
     elecRate: num('elecRate'), waterRate: num('waterRate'),
     utilMode: v('utilMode'), deposit: num('deposit')
   };
-  const newLease = tid => ({ id: 'L' + Date.now(), tenantId: tid, roomId: '', ...leaseRec, rateChanges: [], rentAdjust: {} });
+  const newLease = tid => ({ id: 'L' + Date.now(), tenantId: tid, roomId: '', ...leaseRec, rentAdjust: {} });
 
   if(id){
     const t = data.tenants.find(t => t.id === id), l = currentLease(t);
@@ -242,20 +242,19 @@ function addRate(id){
   if(!from){ alert('請選擇生效日'); return; }
   if(rate === ''){ alert('請輸入新單價'); return; }
   if(l.startDate && from <= l.startDate){ alert('生效日要在起租日之後。起租時的單價請直接在「編輯」修改。'); return; }
-  l.rateChanges = l.rateChanges || [];
-  if(l.rateChanges.some(c => c.kind === kind && c.from === from)){ alert('這一天已經有同項目的調整了'); return; }
-  const add = () => { l.rateChanges = l.rateChanges || []; l.rateChanges.push({ id:'c'+Date.now(), kind, from, rate:Number(rate) }); };
+  if(leaseRateChanges(l).some(c => c.kind === kind && c.from === from)){ alert('這一天已經有同項目的調整了'); return; }
+  const add = () => { data.leaseRateChanges.push({ id:'c'+Date.now(), leaseId:l.id, kind, from, rate:Number(rate) }); };
   const imp = dueImpact(t, add);   // 生效日在過去：會改到已到期的帳 → 先確認
   if(imp && !confirm(`這筆調整的生效日在過去，會改到「已經到期」的帳：\n\n${imp}\n\n確定要新增嗎？`)) return;
   add();
   save(); render(); openRates(id);
 }
 function deleteRate(id, cid){
-  const t = data.tenants.find(x => x.id === id), l = currentLease(t), c = l.rateChanges.find(x => x.id === cid);
-  const imp = dueImpact(t, () => { l.rateChanges = l.rateChanges.filter(x => x.id !== cid); });
+  const t = data.tenants.find(x => x.id === id), l = currentLease(t), c = data.leaseRateChanges.find(x => x.id === cid);
+  const imp = dueImpact(t, () => { data.leaseRateChanges = data.leaseRateChanges.filter(x => x.id !== cid); });
   if(!confirm(`確定刪除「${c.from} 起${c.kind === 'rent' ? '月租' : '每度'} ${money(c.rate)}」這筆調整？`
       + (imp ? `\n\n會改到「已經到期」的帳：\n\n${imp}` : ''))) return;
-  l.rateChanges = l.rateChanges.filter(x => x.id !== cid);
+  data.leaseRateChanges = data.leaseRateChanges.filter(x => x.id !== cid);
   save(); render(); openRates(id);
 }
 function archiveTenant(id){
@@ -298,7 +297,10 @@ function deleteTenant(id){
   if(!confirm(`確定要刪除「${t.name}」嗎？`)) return;
   data.tenants = data.tenants.filter(x => x.id !== id);
   data.stays = (data.stays || []).filter(s => s.tenantId !== id);   // 入住紀錄一起刪
-  data.leases = (data.leases || []).filter(l => l.tenantId !== id);  // 租約一起刪
+  const gone = new Set((data.leases || []).filter(l => l.tenantId === id).map(l => l.id));
+  data.leases = (data.leases || []).filter(l => l.tenantId !== id);  // 租約一起刪（連同調價、續約、更正紀錄）
+  data.leaseRateChanges = data.leaseRateChanges.filter(c => !gone.has(c.leaseId));
+  data.leaseEvents = data.leaseEvents.filter(e => !gone.has(e.leaseId));
   save(); render();
 }
 
@@ -334,15 +336,14 @@ function doRenewLease(id){
     const oldEnd = l.endDate;
     l.endDate = end;
     if(rent !== ''){
-      l.rateChanges = (l.rateChanges || []).filter(c => !(c.kind === 'rent' && c.from === from));
-      l.rateChanges.push({ id:'c' + Date.now(), kind:'rent', from, rate:Number(rent) });
+      data.leaseRateChanges = data.leaseRateChanges.filter(c => !(c.leaseId === l.id && c.kind === 'rent' && c.from === from));
+      data.leaseRateChanges.push({ id:'c' + Date.now(), leaseId:l.id, kind:'rent', from, rate:Number(rent) });
     }
-    l.renewals = l.renewals || [];
-    const rec = { id:'rn' + Date.now(), date: today(), fromEnd: oldEnd, toEnd: end, rent: rent === '' ? '' : Number(rent), note };
+    const rec = { id:'rn' + Date.now(), leaseId:l.id, kind:'renew', date: today(), fromEnd: oldEnd, toEnd: end, rent: rent === '' ? '' : Number(rent), note };
     // 繳費週期、水電收費方式有改：記下改之前的值（續約前的期別照舊），合約上改成新的
     if(cyc !== (l.payCycle || 'month')){ rec.prevPayCycle = l.payCycle || 'month'; rec.payCycle = cyc; l.payCycle = cyc; }
     if(um !== (l.utilMode || 'monthly')){ rec.prevUtilMode = l.utilMode || 'monthly'; rec.utilMode = um; l.utilMode = um; }
-    l.renewals.push(rec);
+    data.leaseEvents.push(rec);
   };
   const x = overlapAfter(t, l, apply);                // 延長後和這間房下一份合約重疊
   if(x){ alert(`不能續約到 ${end}：${overlapText(x, l)}`); return; }
@@ -395,8 +396,7 @@ function doCorrectLease(id, lid){
     if(first && first.moveIn === l.startDate) first.moveIn = start;   // 入住日是照起租日填的 → 一起改
     l.startDate = start; l.endDate = end;
     if(depChanged) l.deposit = dep;
-    l.corrections = l.corrections || [];
-    l.corrections.push({ id:'cr' + Date.now(), date: today(), what, reason });
+    data.leaseEvents.push({ id:'cr' + Date.now(), leaseId:l.id, kind:'correct', date: today(), what, reason });
   };
   const x = overlapAfter(t, l, apply);                // 更正後和其他合約期間重疊 → 不能更正
   if(x){ alert(`不能更正：${overlapText(x, { ...l, startDate: start })}`); return; }
@@ -445,7 +445,7 @@ function openSignLease(id){
 // 簽約視窗的房間選單：依起租日、到期日決定能不能選（和別人的合約期間重疊就不能選）
 //   目前有別人合約的房間，註明他的合約到哪天（約定解約的，解約日之後就可以先簽下一位）
 function signRoomOptions(t, start, end, sel){
-  return ROOMS.map(no => {
+  return roomList().map(no => {
     const x = start ? leaseOverlap({ id:'__new', tenantId:t.id, roomId:no, startDate:start, endDate:end }, true) : null;
     const h = x ? x.lease : roomHolder(no, t.id), span = h && leaseSpan(h);
     const note = h && span ? `（${esc((tenantOfLease(h) || {}).name || '')} 的合約${span.to ? '到 ' + esc(span.to) : isHoldover(h) ? '續住中，請先解約' : '沒有到期日'}）` : '';
@@ -456,7 +456,7 @@ function signRoomOptions(t, start, end, sel){
 function signRoomHint(t, start, end){
   if(!start) return '';
   const later = [], held = [];
-  ROOMS.forEach(no => {
+  roomList().forEach(no => {
     const x = leaseOverlap({ id:'__new', tenantId:t.id, roomId:no, startDate:start, endDate:end }, true);
     if(!x) return;
     const who = esc((tenantOfLease(x.lease) || {}).name || '其他房客');
@@ -488,6 +488,6 @@ function doSignLease(id){
   if(rec.rent === ''){ alert('請填月租金'); return; }
   const why = newLeaseBlock(t, rec);
   if(why){ alert(why); return; }
-  data.leases.push({ id: 'L' + Date.now(), tenantId: t.id, ...rec, rateChanges: [], rentAdjust: {} });
+  data.leases.push({ id: 'L' + Date.now(), tenantId: t.id, ...rec, rentAdjust: {} });
   save(); closeModal(); render();
 }

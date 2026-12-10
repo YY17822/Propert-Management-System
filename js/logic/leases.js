@@ -4,7 +4,7 @@
    房租、押金、合約條件都看租約；房間的移入、移出只管水電
    lease = { id, tenantId, roomId（租的房號）, startDate, endDate,
              rent, payCycle, deposit, elecRate, waterRate, utilMode,
-             rateChanges:[{ id, kind:'rent'|'elec'|'water', from, rate }], rentAdjust:{ 期別key: 自訂金額 },
+             rentAdjust:{ 期別key: 自訂金額 },   （調價、續約、更正：data.leaseRateChanges、data.leaseEvents）
              terminatedAt 解約日, terminateFee 違約金, terminateNote,
              completedAt 完成合約的日子 }
    入住紀錄 stay.leaseId、押金收款 payment.leaseId、退押金 refund.leaseId 記下屬於哪一份合約

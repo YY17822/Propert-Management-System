@@ -7,7 +7,7 @@ let equipFrom = '', equipTo = '';
 const priceSum = list => list.reduce((a,e)=>a+(Number(e.price)||0),0);
 function renderEquip(){
   const all = data.equipment;
-  const locs = equipFilter === 'all' ? LOCATIONS : [equipFilter];
+  const locs = equipFilter === 'all' ? locationList() : [equipFilter];
   const scope = all.filter(e => locs.includes(e.location)), inUse = scope.filter(e => e.status !== 'scrapped');
   const sumList = (equipSumWithScrapped ? scope : inUse).filter(e => inRange(e.purchaseDate, equipFrom, equipTo));   // 區間內購入的設備
   // 有使用篩選（日期、含報廢、位置）時，在算入合計的設備旁打綠勾
@@ -44,7 +44,7 @@ function renderEquip(){
     <div class="toolbar">
       <h2>設備</h2>
       <select id="equipFilter" class="tool-select">
-        <option value="all">全部位置</option>${LOCATIONS.map(l => `<option value="${l}" ${equipFilter===l?'selected':''}>${l}</option>`).join('')}
+        <option value="all">全部位置</option>${locationList().map(l => `<option value="${l}" ${equipFilter===l?'selected':''}>${l}</option>`).join('')}
       </select>
       <label class="small muted check"><input type="checkbox" id="equipShowScrapped" ${equipShowScrapped?'checked':''}> 顯示已報廢</label>
       <button class="btn primary" data-act="newEquip" data-loc="${equipFilter === 'all' ? '' : equipFilter}">＋ 新增設備</button>
@@ -63,11 +63,11 @@ function renderEquip(){
     <div class="person-grid">${cards}</div>`;
 }
 function openEquipForm(e, loc){
-  e = e || { location: loc || LOCATIONS[0] };
+  e = e || { location: loc || locationList()[0] };
   openModal(`
     <h3>${e.id ? '編輯設備' : '新增設備'}</h3>
     <div class="form" style="margin-top:12px">
-      <label>位置<select id="e_location">${LOCATIONS.map(l => `<option ${e.location===l?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label>位置<select id="e_location">${locationList().map(l => `<option ${e.location===l?'selected':''}>${l}</option>`).join('')}</select></label>
       <label><span>設備名稱 <span class="req">*</span></span><input id="e_name" value="${esc(e.name)}" placeholder="例如：冷氣"></label>
       <label>品牌／型號<input id="e_model" value="${esc(e.model)}" placeholder="例如：日立 RAS-22YSP"></label>
       <label>購入日<input type="date" id="e_purchaseDate" value="${esc(e.purchaseDate || today())}"></label>

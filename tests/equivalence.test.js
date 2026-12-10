@@ -43,6 +43,21 @@ const STEPS=[
  ...PAGES.map(p=>`currentPage='${p}';render()`),
  "rptBasis='cash';currentPage='report';render()",
 ];
+// AS_TABLES=1（第 2 階段起）：兩邊的 data 都用「新版的轉換程式」轉成新架構資料表再比
+//   （記憶體裡的格式改了，例如維護整修、管銷、帳單合成一張支出；比的是內容，不是格式）
+let asTables=j=>j;
+if(process.env.AS_TABLES){
+  const fs=require('fs'), vm=require('vm'), path=require('path'), root=path.dirname(path.resolve(process.argv[3]));
+  const files=[...fs.readFileSync(path.join(root,'index.html'),'utf8').matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]).filter(f=>/^js\/(config|core\/|logic\/|storage\/)/.test(f));
+  const ctx={console,Date,Math,JSON,localStorage:{getItem:()=>null,setItem(){}},document:{querySelector:()=>null},window:{addEventListener(){}}};
+  vm.createContext(ctx); files.forEach(f=>vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),ctx));
+  asTables=j=>{ ctx.__j=j; return vm.runInContext('JSON.stringify(toTables(JSON.parse(__j)))',ctx); };
+}
+// 第 2 階段起刻意改的地方：設定頁的收款帳號改寫到銀行帳戶（data-acct），比對畫面時換回舊名稱
+const sameNames=h=>h.replace(/data-acct="bankName"/g,'data-set="bankName"').replace(/data-acct="accountNo"/g,'data-set="bankAccount"').replace(/data-acct="holder"/g,'data-set="bankHolder"');
+// 第一個不同的地方（路徑：舊 → 新）
+const firstDiff=(a,b,p='')=>{ if(JSON.stringify(a)===JSON.stringify(b)) return ''; if(!a||!b||typeof a!=='object'||typeof b!=='object') return p+'：'+String(JSON.stringify(a)).slice(0,160)+' → '+String(JSON.stringify(b)).slice(0,160); for(const k of new Set([...Object.keys(a),...Object.keys(b)])){ const r=firstDiff(a[k],b[k],p+'.'+k); if(r) return r; } return p+'（順序不同）'; };
+const textDiff=(a,b)=>{ let i=0; while(i<a.length && a[i]===b[i]) i++; return '…'+a.slice(Math.max(0,i-60),i+100)+'\n    新：…'+b.slice(Math.max(0,i-60),i+100); };
 (async()=>{
   const serve=require('./serve'), path=require('path');
   const SA=await serve(path.dirname(process.argv[2])), SB=await serve(path.dirname(process.argv[3]));
@@ -53,10 +68,10 @@ const STEPS=[
   let diff=0;
   for(let i=0;i<STEPS.length;i++){
     const snap=x=>{ x.log.length=0; let err=''; try{ x.w.eval(STEPS[i]); }catch(e){ err='THROW:'+e.message; }
-      return JSON.stringify({err, log:x.log.slice(), data:x.w.eval(process.env.IGNORE_V2?'JSON.stringify(data,(k,v)=>k==="v2"?undefined:v)':'JSON.stringify(data)'), view:x.w.document.getElementById('view').innerHTML, modal:x.w.document.getElementById('modal').className+x.w.document.getElementById('modalBox').innerHTML, tabs:x.w.document.getElementById('tabs').innerHTML, ver:x.w.document.getElementById('version').textContent}); };
+      return JSON.stringify({err, log:x.log.slice(), data:asTables(x.w.eval('JSON.stringify(data)')), view:sameNames(x.w.document.getElementById('view').innerHTML), modal:x.w.document.getElementById('modal').className+x.w.document.getElementById('modalBox').innerHTML, tabs:x.w.document.getElementById('tabs').innerHTML, ver:x.w.document.getElementById('version').textContent}); };
     const strip=j=>process.env.IGNORE_VER?JSON.stringify({...JSON.parse(j),ver:''}):j;
     const a=strip(snap(A)), b=strip(snap(B));
-    if(a!==b){ diff++; const pa=JSON.parse(a), pb=JSON.parse(b); for(const k of Object.keys(pa)) if(!(process.env.IGNORE_VER && k==='ver') && JSON.stringify(pa[k])!==JSON.stringify(pb[k])) console.log(`步驟 ${i} [${k}] 不同：`, STEPS[i].slice(0,60), '\n  舊:', JSON.stringify(pa[k]).slice(0,200), '\n  新:', JSON.stringify(pb[k]).slice(0,200)); }
+    if(a!==b){ diff++; const pa=JSON.parse(a), pb=JSON.parse(b); for(const k of Object.keys(pa)) if(!(process.env.IGNORE_VER && k==='ver') && JSON.stringify(pa[k])!==JSON.stringify(pb[k])) console.log(`步驟 ${i} [${k}] 不同：`, STEPS[i].slice(0,60), '\n    ' + (k==='data' ? firstDiff(JSON.parse(pa[k]),JSON.parse(pb[k])) : typeof pa[k]==='string' && typeof pb[k]==='string' ? '舊：'+textDiff(pa[k],pb[k]) : '舊：'+JSON.stringify(pa[k]).slice(0,200)+'\n    新：'+JSON.stringify(pb[k]).slice(0,200))); }
     if(JSON.parse(a).err) console.log(`步驟 ${i} 兩邊都出錯:`, JSON.parse(a).err);
   }
   console.log(`共 ${STEPS.length} 步，不同 ${diff} 步｜JS 錯誤 舊 ${A.errs.length}、新 ${B.errs.length}`, B.errs.slice(0,3));

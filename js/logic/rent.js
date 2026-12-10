@@ -1,16 +1,20 @@
 /* =========================================================
    計算：單價與房租生效日、房租期別、不足一期、續住、租約到期
    ========================================================= */
-// 單價（可調整，記在租約上）：
+// 單價（可調整）：
 //   l.elecRate / l.waterRate / l.rent = 起租時的單價、月租
-//   l.rateChanges = [{ kind:'elec'|'water'|'rent', from:'生效日', rate:新單價（房租＝新月租） }]
+//   調價：data.leaseRateChanges = [{ id, leaseId, kind:'elec'|'water'|'rent', from:'生效日', rate:新單價（房租＝新月租） }]
+//   續約、更正：data.leaseEvents = [{ id, leaseId, kind:'renew'|'correct', date, … }]（第 2 階段起不再放在租約裡）
+const leaseRateChanges = l => l && l.id ? rowsWhere('leaseRateChanges', 'leaseId', l.id) : [];
+const leaseRenewals = l => l && l.id ? rowsWhere('leaseEvents', 'leaseId', l.id).filter(e => e.kind === 'renew') : [];
+const leaseCorrections = l => l && l.id ? rowsWhere('leaseEvents', 'leaseId', l.id).filter(e => e.kind === 'correct') : [];
 //   房租：每一期用「那期第一天」有效的月租；生效日在期中的話，從下一期開始適用
 //   電費、水費：用每一期抄表期間「起算日」當天有效的單價
 //   （調價日落在抄表期間中間 → 這一期還是舊價，下一次抄表的期間才用新價）
 function rateAt(l, kind, date){
   if(!l) return '';
   let rate = kind === 'elec' ? l.elecRate : kind === 'water' ? l.waterRate : l.rent;
-  (l.rateChanges || []).filter(c => c.kind === kind && c.from <= date)
+  leaseRateChanges(l).filter(c => c.kind === kind && c.from <= date)
     .sort((a,b) => a.from < b.from ? -1 : 1).forEach(c => { rate = c.rate; });
   return rate;
 }
@@ -20,7 +24,7 @@ function rateAt(l, kind, date){
 function termAt(l, key, date){
   if(!l) return '';
   const prevKey = key === 'payCycle' ? 'prevPayCycle' : 'prevUtilMode';
-  const rs = (l.renewals || []).filter(r => r[prevKey] !== undefined).sort((a,b) => a.fromEnd < b.fromEnd ? -1 : 1);
+  const rs = leaseRenewals(l).filter(r => r[prevKey] !== undefined).sort((a,b) => a.fromEnd < b.fromEnd ? -1 : 1);
   if(!rs.length) return l[key];
   let v = rs[0][prevKey];
   rs.forEach((r, k) => { if(date >= addDays(r.fromEnd, 1)) v = k === rs.length - 1 ? l[key] : r[key]; });
@@ -29,10 +33,10 @@ function termAt(l, key, date){
 // 畫面顯示：今天有效的設定；續約改的還沒生效 → 加註「（某天起 新設定）」
 function termText(l, key){
   const dict = key === 'payCycle' ? PAY_CYCLE : UTIL_MODE, now = today(), cur = termAt(l, key, now);
-  const next = (l && l.renewals || []).filter(r => r[key] !== undefined && addDays(r.fromEnd, 1) > now).sort((a,b) => a.fromEnd < b.fromEnd ? -1 : 1)[0];
+  const next = leaseRenewals(l).filter(r => r[key] !== undefined && addDays(r.fromEnd, 1) > now).sort((a,b) => a.fromEnd < b.fromEnd ? -1 : 1)[0];
   return (dict[cur] || '—') + (next && next[key] !== cur ? `（${addDays(next.fromEnd, 1)} 起${dict[next[key]] || ''}）` : '');
 }
-const rateChangesOf = (l, kind) => ((l && l.rateChanges) || []).filter(c => c.kind === kind).sort((a,b) => a.from < b.from ? -1 : 1);
+const rateChangesOf = (l, kind) => leaseRateChanges(l).filter(c => c.kind === kind).sort((a,b) => a.from < b.from ? -1 : 1);
 
 // 房租期別（一份合約）：每 1／3／12 個月一期，期初收款；算到 leaseRentEnd 為止
 //   起算點：起租日；每次續約從原到期日隔天重新起算；到期後續住也從到期日隔天起算（續住一律按月、原月租）
@@ -42,7 +46,7 @@ function rentPeriods(l){ return l && l.id ? cached('rent|' + l.id, () => rentPer
 function rentPeriods_(l){
   if(!l || !l.startDate || l.rent === '' || l.rent == null) return [];
   const out = [], end = leaseRentEnd(l), hold = isHoldover(l), now = today();
-  const anchors = [...new Set([l.startDate, ...(l.renewals || []).map(r => r.fromEnd ? addDays(r.fromEnd, 1) : ''), l.endDate ? addDays(l.endDate, 1) : '']
+  const anchors = [...new Set([l.startDate, ...leaseRenewals(l).map(r => r.fromEnd ? addDays(r.fromEnd, 1) : ''), l.endDate ? addDays(l.endDate, 1) : '']
     .filter(d => d && d >= l.startDate))].sort();
   for(let k = 0; k < anchors.length; k++){
     const a = anchors[k], segEnd = anchors[k + 1] ? addDays(anchors[k + 1], -1) : '';   // 這一段的最後一天（'' = 到合約結束）
@@ -80,7 +84,7 @@ function rentPeriods_(l){
 //   → 每期的起訖日看起來不規則（例：1/31～2/27、2/28～3/30），金額還是整期。回傳說明文字（不用說明回傳 ''）
 function periodDayNote(l){
   if(!l || !l.startDate) return '';
-  const days = [...new Set([l.startDate, ...(l.renewals || []).map(r => r.fromEnd ? addDays(r.fromEnd, 1) : '')]
+  const days = [...new Set([l.startDate, ...leaseRenewals(l).map(r => r.fromEnd ? addDays(r.fromEnd, 1) : '')]
     .filter(Boolean).map(d => Number(d.slice(8))))].filter(d => d >= 29).sort();
   return days.map(d => `${d} 號起算：每期從每月 ${d} 號開始，沒有 ${d} 號的月份用月底，所以每期的起訖日看起來不規則（金額都是整期）`).join('；');
 }

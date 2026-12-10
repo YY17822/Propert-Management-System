@@ -15,8 +15,8 @@ git worktree add ../舊版 <舊的 commit>        # 或把舊版資料夾另外�
 node tests/equivalence.test.js ../舊版/index.html index.html
 ```
 結果應為「不同 0 步｜JS 錯誤 舊 0、新 0」。（版本號不同時，最後的 ver 欄位會不同，屬正常）
-跟改資料結構前的版本比（第 1 階段起）：`IGNORE_V2=1 IGNORE_VER=1 node tests/equivalence.test.js /tmp/base_v0/index.html index.html`
-（data.v2 是新架構才有的表：物件、房間、銀行帳戶…，舊版沒有，不比）
+跟改資料結構前的版本比（第 1 階段起）：`AS_TABLES=1 IGNORE_VER=1 node tests/equivalence.test.js /tmp/base_v0/index.html index.html`
+（記憶體裡的格式改了，兩邊的 data 都先用新版的轉換程式轉成新架構資料表再比：比內容，不比格式）
 
 ## storage.test.js：儲存層
 ```

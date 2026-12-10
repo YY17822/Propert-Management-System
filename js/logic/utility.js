@@ -25,7 +25,7 @@ function handoverDate(kind, room, date, dir){
 // 房客有沒有這項費用（沒設定單價就不收，也就不用檢查抄表）
 // 這份合約有沒有這項費用（沒設定單價就不收，也就不用檢查抄表）
 const billsKind = (l, kind) => { if(!l) return false; const base = kind === 'elec' ? l.elecRate : l.waterRate;
-  return (base !== '' && base != null) || (l.rateChanges || []).some(c => c.kind === kind); };
+  return (base !== '' && base != null) || leaseRateChanges(l).some(c => c.kind === kind); };
 // 這一段抄表期間能不能向房客收費（s = 這段入住紀錄）
 function chargeableFor(l, r, s, kind){
   const b = stayBounds(l, s);
@@ -63,9 +63,9 @@ const issueText = i => `${i.kind === 'elec' ? '⚡ 電表' : '💧 水表'} ${i.
 const tenantMeterIssues = t => stayList(t).flatMap(s => stayMeterIssues(t, s));
 // 兩種表的設定：清單、資料存放位置、圖示、用量名稱
 const METER_KINDS = {
-  elec:  { title:'電表', page:'電表', store:'meters',      list:[...ROOMS, '公共用電'], icon:'⚡', usageName:'用電',
+  elec:  { title:'電表', page:'電表', store:'meters',      get list(){ return [...roomList(), '公共用電']; }, icon:'⚡', usageName:'用電',
            label: id => id==='車庫' ? '🚗 車庫' : id==='公共用電' ? '💡 公共用電' : '⚡ ' + id },
-  water: { title:'水表', page:'水表', store:'waterMeters', list:[...ROOMS, '公共用水'], icon:'💧', usageName:'用水',
+  water: { title:'水表', page:'水表', store:'waterMeters', get list(){ return [...roomList(), '公共用水']; }, icon:'💧', usageName:'用水',
            label: id => id==='車庫' ? '🚗 車庫' : id==='公共用水' ? '🚰 公共用水' : '💧 ' + id }
 };
 // 改表的初始度數或初始日期前，試算會改到哪些房客的水電費（含已歸檔的）

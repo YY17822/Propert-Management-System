@@ -25,22 +25,12 @@ function downloadBlob(blob, name){
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// 原始資料表的工作表名稱（Excel 的工作表名稱最多 31 字，不能有 : \ / ? * [ ]）
-const EXPORT_SHEET_NAMES = {
-  tenants:'房客', leases:'租約', stays:'入住紀錄', payments:'收款', refunds:'退款', meters:'電表水表', readings:'抄表',
-  equipment:'設備', maintenance:'維護整修', maintTemplates:'維護整修樣板', opex:'管銷', opexTemplates:'管銷樣板', bills:'帳單',
-  bankAdj:'對帳調整', recons:'對帳紀錄', notes:'備忘錄', contracts:'合約書清單', misc:'雜項檔案清單', docs:'設定與其他'
-};
-// 常用欄位的中文名稱（沒有列在這裡的用原本的欄位名）
-const EXPORT_FIELD_LABELS = {
-  id:'編號', tenantId:'房客編號', leaseId:'合約編號', roomId:'房號', name:'姓名', phone:'電話', archived:'已移到歷史', archivedAt:'移到歷史日',
-  lastRoomId:'最後住的房間', startDate:'起租日', endDate:'到期日', rent:'月租', payCycle:'繳費週期', deposit:'押金', elecRate:'電費單價',
-  waterRate:'水費單價', utilMode:'水電收費方式', terminatedAt:'解約日', terminateFee:'違約金', terminateNote:'解約說明', completedAt:'完成合約日',
-  rateChanges:'單價調整', rentAdjust:'自訂期別金額', renewals:'續約紀錄', corrections:'更正紀錄', moveIn:'入住日', moveOut:'退租日',
-  date:'日期', amount:'金額', method:'方式', note:'備註', kind:'種類', payout:'實際退還', deduct:'扣款', deductNote:'扣款說明', offset:'抵扣欠款',
-  room:'房號', initial:'初始度數', initialDate:'初始日期', meterId:'表', readingId:'抄表編號', value:'度數', type:'類別', location:'位置',
-  item:'項目', paid:'已付金額', swap:'換表', oldValue:'換表前舊表最後度數', from:'起', to:'迄', price:'金額', purchaseDate:'購入日', title:'標題'
-};
+// 原始資料表的工作表名稱：資料表的中文名稱（Excel 的工作表名稱最多 31 字，不能有 : \ / ? * [ ]）
+const exportSheetName = t => String(tableLabel(t)).replace(/[:\\/?*\[\]]/g, '／').slice(0, 31);
+// 欄位的中文名稱：資料表規格的 COL_LABELS 之外，再補幾個
+const EXPORT_COL_LABELS = { id:'編號', legacy:'過渡資料（舊格式）', title:'標題', phone:'電話', note:'備註', method:'方式', type:'子類別',
+  item:'項目', vendor:'廠商', pay_cycle:'繳費週期', util_mode:'水電收費方式', elec_rate:'電費單價', water_rate:'水費單價', is_swap:'換表',
+  cleared:'已勾稽', active:'使用中', content:'內容', model:'型號', scrap_reason:'報廢原因', usage:'度數', file_name:'檔名' };
 const cellValue = v => v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : v;
 
 // 寫一張表：第一列標題（粗體、凍結）、金額欄千分位、欄寬依內容
@@ -69,9 +59,8 @@ function monthRows(basis){
 function buildExportWorkbook(){
   return withCalcCache(() => {
     const wb = new ExcelJS.Workbook(); wb.creator = '園後街套房管理'; wb.created = new Date();
-    const tables = toTablesV1(data);           // Excel 的原始資料：暫時照舊格式（第 5 階段改成新架構）
-    const sheetOrder = ['tenants','leases','stays','payments','refunds','meters','readings','bills','opex','maintenance','equipment',
-                        'bankAdj','recons','notes','contracts','misc','maintTemplates','opexTemplates','docs'];
+    const tables = toTables(data);             // 原始資料：新架構的資料表（跟備份一樣）
+    const sheetOrder = SCHEMA_TABLES.filter(t => (tables[t] || []).length || !['charges','payment_allocations','members','audit_log','legacy_docs'].includes(t));
     // 說明
     addSheet(wb, '說明', ['項目', '內容'], [
       ['匯出時間', new Date().toLocaleString()], ['程式版本', 'v' + APP_VERSION],
@@ -80,7 +69,7 @@ function buildExportWorkbook(){
       ['每月收支', '權責（按月攤提）、現金（實收實付）兩種看法，算到今天為止'],
       ['其他工作表', '程式裡每一張原始資料表；有好幾個值的欄位（例如續約紀錄）以文字（JSON）呈現'],
       ['上傳的檔案', '合約書、雜項檔案只有清單，不含檔案本身，請另外保存原檔'],
-      ...sheetOrder.map(t => ['資料表：' + EXPORT_SHEET_NAMES[t], (tables[t] || []).length + ' 筆'])
+      ...sheetOrder.map(t => ['資料表：' + exportSheetName(t), (tables[t] || []).length + ' 筆'])
     ]);
     // 帳款總覽
     const stateText = t => t.archived ? '歷史房客' : t.roomId ? '住在 ' + t.roomId : (STATE_TAG[tenantState(t)] || '');
@@ -103,7 +92,7 @@ function buildExportWorkbook(){
     sheetOrder.forEach(t => {
       const rows = tables[t] || [];
       const keys = [...new Set(rows.flatMap(r => Object.keys(r)))];
-      addSheet(wb, EXPORT_SHEET_NAMES[t], keys.map(k => EXPORT_FIELD_LABELS[k] ? `${EXPORT_FIELD_LABELS[k]}（${k}）` : k), rows.map(r => keys.map(k => cellValue(r[k]))));
+      addSheet(wb, exportSheetName(t), keys.map(k => EXPORT_COL_LABELS[k] || COL_LABELS[k] ? `${EXPORT_COL_LABELS[k] || COL_LABELS[k]}（${k}）` : k), rows.map(r => keys.map(k => cellValue(r[k]))));
     });
     return wb;
   });
@@ -124,8 +113,7 @@ async function exportExcel(){
 //   選「匯出備份（JSON）」的檔案 → 檢查（跟開啟程式時同一套資料檢查）→ 列出備份和目前的筆數讓使用者確認
 //   → 用備份取代目前的資料、存檔（備份裡沒有的刪掉、不同的覆蓋）；舊版本的備份會照常做舊資料轉換
 let pendingRestore = null;
-const RESTORE_TABLES = ['tenants','leases','stays','payments','refunds','meters','readings','bills','opex','maintenance','equipment',
-                        'bankAdj','recons','notes','contracts','misc','maintTemplates','opexTemplates'];
+const RESTORE_TABLES = SCHEMA_TABLES.filter(t => !['members','audit_log','legacy_docs'].includes(t));
 // 能不能還原：唯讀（有資料讀不進來）時正是最需要還原的時候，可以；另一個分頁改過、跟其他裝置衝突時先處理那邊
 const restoreBlock = () => StoreState.mode === 'paused' ? '這份資料在另一個分頁被修改過，請先按「重新整理」再還原。'
   : StoreState.conflict ? '有資料跟其他裝置的修改衝突，請先處理畫面上方的提示再還原。' : '';
@@ -169,12 +157,12 @@ const MISSING_EFFECT = { leases:'所有房客都會沒有合約：房租、押�
                          payments:'收款紀錄全部不見：每個人都會變成全部未收', readings:'抄表紀錄全部不見：水電費不會計算' };
 function openRestoreConfirm(){
   const { b, name } = pendingRestore, brokenNow = new Set(StoreState.broken.map(x => x.table));
-  // 筆數用舊格式的分類列出（使用者熟悉的：維護整修、管銷、帳單分開）
-  const cur = toTablesV1(data), bt = isV2Tables(Object.keys(b.tables)) ? toTablesV1(fromTables(JSON.parse(JSON.stringify(b.tables)))) : b.tables;
+  // 筆數用新架構的資料表列出（舊格式的備份先轉換）
+  const cur = toTables(data), bt = isV2Tables(Object.keys(b.tables)) ? b.tables : toTables(normalizeData(fromTablesV1(JSON.parse(JSON.stringify(b.tables)))));
   const n = (tb, t) => (tb[t] || []).length;
   const rows = RESTORE_TABLES.filter(t => n(bt, t) || n(cur, t) || brokenNow.has(t)).map(t => {
     const bn = n(bt, t), cn = n(cur, t), bad = brokenNow.has(t);
-    return `<tr><td>${esc(EXPORT_SHEET_NAMES[t] || tableLabel(t))}</td><td class="num">${bn}</td><td class="num">${bad ? '<span class="warn">讀不進來</span>' : cn}</td>
+    return `<tr><td>${esc(tableLabel(t))}</td><td class="num">${bn}</td><td class="num">${bad ? '<span class="warn">讀不進來</span>' : cn}</td>
       <td class="small ${!bad && bn < cn ? 'warn' : 'muted'}">${bad || bn === cn ? '' : bn < cn ? `少 ${cn - bn} 筆` : `多 ${bn - cn} 筆`}</td></tr>`; }).join('');
   const when = b.exportedAt ? new Date(b.exportedAt).toLocaleString() : '（沒有記錄）';
   const missing = missingTablesOf(b);

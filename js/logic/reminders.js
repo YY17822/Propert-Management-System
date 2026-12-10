@@ -38,7 +38,7 @@ function buildMessage(t, kind, r){
                : `${i.type} ${i.desc.split('（')[0].replace(/ /g,'').replace(/\d{4}-(\d{2})-(\d{2})/g,'$1/$2')}`;
     return `・${kind === 'overdue' ? md(i.due) + ' ' : ''}${what}：${money(left)}${i.covered > 0 ? `（已收 ${money(i.covered)}）` : ''}`;
   }).join('\n');
-  const acct = [st.bankName, st.bankAccount].filter(Boolean).join(' ') + (st.bankHolder ? `（戶名：${st.bankHolder}）` : '');
+  const ba = receivingAccount(), acct = [ba.bankName, ba.accountNo].filter(Boolean).join(' ') + (ba.holder ? `（戶名：${ba.holder}）` : '');
   const map = {
     '{姓名}': t.name, '{房號}': (r => r === '車庫' ? '車庫' : r ? r + ' 房' : '您的租約')(lastRoomOf(t)),
     '{應繳日}': r.due ? md(r.due) : md(r.items[0].due), '{明細}': detail, '{金額}': money(r.total),

@@ -7,7 +7,6 @@ const DEFAULT_SETTINGS = {
   remindDaysBefore: 3,
   leaseRemindDays: 30,
   overdueDaysAfter: 1,
-  bankName: '', bankAccount: '', bankHolder: '',
   tplUpcoming:
 `{姓名} 您好，提醒您 {房號} 的費用將於 {應繳日} 到期：
 {明細}

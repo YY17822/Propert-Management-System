@@ -20,12 +20,14 @@ const clean = d => {
   delete d.v2;
   ['meters', 'waterMeters'].forEach(k => { for(const r in d[k] || {}){ const m = d[k][r]; if((m.initial === '' || m.initial == null) && !m.initialDate && !(m.readings || []).length && Object.keys(m).length <= 2) delete d[k][r]; } });
   if(Array.isArray(d.reconCleared)) d.reconCleared = [...new Set(d.reconCleared)].sort();
+  // 房客的 roomId、lastRoomId 由入住紀錄推算（第 2 階段起不存），另外檢查推算結果
+  (d.tenants || []).forEach(t => { delete t.roomId; delete t.lastRoomId; });
   return d;
 };
 const canon = x => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
 function firstDiff(a, b, p = ''){
   if(canon(a) === canon(b)) return null;
-  if(!a || !b || typeof a !== 'object' || typeof b !== 'object') return `${p}：原本 ${JSON.stringify(a)} → 轉回來 ${JSON.stringify(b)}`;
+  if(!a || !b || typeof a !== 'object' || typeof b !== 'object') return `${p}：原本 ${String(JSON.stringify(a)).slice(0, 150)} → 轉回來 ${String(JSON.stringify(b)).slice(0, 150)}`;
   for(const k of new Set([...Object.keys(a), ...Object.keys(b)])){ const r = firstDiff(a[k], b[k], p + '.' + k); if(r) return r; }
   return p;
 }
@@ -36,13 +38,16 @@ let bad = 0; const legacyKeys = {};
 for(const [name, json] of sets){
   ctx.__in = json;
   const r = JSON.parse(run(`(() => {
-    const d = JSON.parse(__in);
+    const d = typeof upgradeShape === 'function' ? upgradeShape(JSON.parse(__in)) : JSON.parse(__in);   // 第 2 階段起：先換成目前的記憶體格式
     const tb = toTables(JSON.parse(JSON.stringify(d)));
     const problems = validateAll(tb);
     const d2 = fromTables(JSON.parse(JSON.stringify(tb)));
     const tb2 = toTables(JSON.parse(JSON.stringify(d2)));
     const legacy = {};
     Object.entries(tb).forEach(([t, rows]) => rows.forEach(x => x.legacy && Object.keys(x.legacy).forEach(k => { const key = t + '.' + k; legacy[key] = (legacy[key] || 0) + 1; })));
+    // 推算的目前房間要跟原本記的一樣
+    const roomMismatch = d.tenants.filter(t => (t.roomId || '') !== ((d2.tenants.find(x => x.id === t.id) || {}).roomId || '')).map(t => t.id + ':' + (t.roomId || '') + '→' + (d2.tenants.find(x => x.id === t.id) || {}).roomId);
+    if(roomMismatch.length) problems.push('推算的目前房間不同：' + roomMismatch.join('、'));
     return JSON.stringify({ problems, d, d2, same: JSON.stringify(tb) === JSON.stringify(tb2), legacy,
       counts: Object.fromEntries(Object.entries(tb).filter(([t, rows]) => rows.length).map(([t, rows]) => [t, rows.length])) });
   })()`));

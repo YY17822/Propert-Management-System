@@ -14,12 +14,12 @@ function confirmMeterChange(kind, room, change, what){
   const txt = meterImpactText(kind, room, change, `修改 ${room} ${kind === 'elec' ? '電表' : '水表'}的${what}`, '初始度數／初始日期只在第一次設定表的時候填。確定要修改嗎？');
   return !txt || confirm(txt);
 }
-const domId = (kind, id) => kind + '_' + ROOMS.concat(['公共用電','公共用水']).indexOf(id);
+const domId = (kind, id) => kind + '_' + roomList().concat(['公共用電','公共用水']).indexOf(id);
 // 一列抄表紀錄（卡片和歷史視窗共用）
 //   billed：billedReadings() 的結果（標出沒有向房客收費的期間）；inHistory：在歷史視窗裡（編輯完回到歷史視窗）
 let meterBilled = null;
 function readingRow(kind, id, r, inHistory){
-  const b = meterBilled, free = b && ROOMS.includes(id) && r.usage > 0 && b.rooms.has(kind + '|' + id) && !b.set.has(kind + '|' + id + '|' + r.id);
+  const b = meterBilled, free = b && roomList().includes(id) && r.usage > 0 && b.rooms.has(kind + '|' + id) && !b.set.has(kind + '|' + id + '|' + r.id);
   const acts = `<td class="row-acts"><button class="btn sm" data-act="${r.swap ? 'editSwap' : 'editReading'}" data-kind="${kind}" data-meter="${id}" data-id="${r.id}" ${inHistory ? 'data-back="1"' : ''}>編輯</button>
       <button class="btn sm danger" data-act="deleteReading" data-kind="${kind}" data-meter="${id}" data-id="${r.id}">刪除</button></td>`;
   if(r.swap) return `<tr class="swap-row"><td>${esc(r.date)}</td><td class="num">舊 ${r.oldValue}<br>新 ${r.value}</td>

@@ -16,7 +16,7 @@ function renderAccount(){
   // 住在房間的，加上合約中但暫時沒住的（房租照合約算）
   const roomOf = t => t.roomId || L(t).roomId || '';
   const list = data.tenants.filter(t => !t.archived && (t.roomId || tenantState(t) === 'away'))
-                 .sort((a,b) => ROOMS.indexOf(roomOf(a)) - ROOMS.indexOf(roomOf(b)));
+                 .sort((a,b) => roomList().indexOf(roomOf(a)) - roomList().indexOf(roomOf(b)));
   let sumDue = 0, sumCovered = 0, sumOwe = 0;
 
   const cards = list.map(t => {
@@ -108,7 +108,7 @@ function notYetBanner(withButton = true){
 //   舊資料已歸檔但帳還沒清的房客，也列在最後
 function movedOutSection(){
   const now = today();
-  const leases = endedLeases().sort((a,b) => ROOMS.indexOf(a.roomId) - ROOMS.indexOf(b.roomId) || (a.startDate || '').localeCompare(b.startDate || ''));
+  const leases = endedLeases().sort((a,b) => roomList().indexOf(a.roomId) - roomList().indexOf(b.roomId) || (a.startDate || '').localeCompare(b.startDate || ''));
   const oldArchived = data.tenants.filter(t => t.archived && (() => { const a = accountOf(t); return a.items.reduce((x,i)=>x+i.amount,0) - a.paid !== 0; })());
   if(!leases.length && !oldArchived.length) return '';
   let owe = 0;

@@ -168,7 +168,7 @@ function deleteNote(id){
 }
 // ---------- 合約書 ----------
 function relateOptions(cur){
-  const opts = ['', ...ROOMS.map(r => r === '車庫' ? '車庫' : r + ' 房'), '公共區域',
+  const opts = ['', ...roomList().map(r => r === '車庫' ? '車庫' : r + ' 房'), '公共區域',
     ...data.tenants.map(t => `${t.name}（${t.roomId || t.lastRoomId || '未入住'}${t.archived ? '・歷史' : ''}）`)];
   if(cur && !opts.includes(cur)) opts.push(cur);
   return opts.map(o => `<option value="${esc(o)}" ${o===cur?'selected':''}>${o ? esc(o) : '（不指定）'}</option>`).join('');

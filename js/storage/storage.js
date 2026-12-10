@@ -76,10 +76,10 @@ function fromTablesV1(tb){   // 舊格式（第 1 階段以前）的資料表 �
 function normalizeData(d){
   d.tenants = d.tenants || [];
   ['meters','waterMeters','settings','msgRead','bank'].forEach(k => { d[k] = d[k] || {}; });
-  ['payments','equipment','maintenance','maintTemplates','opex','opexTemplates','bills','bankAdj','recons',
-   'reconCleared','refunds','notes','contracts','misc'].forEach(k => { d[k] = d[k] || []; });
+  ['payments','equipment','bankAdj','recons','reconCleared','refunds','notes','contracts','misc'].forEach(k => { d[k] = d[k] || []; });
   migrateStays(d); migratePayDeposit(d); migrateLeases(d);   // 舊資料轉換（順序不能換：後面的要用到前面轉好的）
   migrateBillTypes(d);
+  upgradeShape(d);                                             // 舊的記憶體格式 → 目前的格式（支出合併、租約調價／續約／更正拆出來）
   ['meters','waterMeters'].forEach(k => { const m = d[k]['']; if(m && !(m.readings||[]).length) delete d[k]['']; });
   return d;
 }
@@ -92,8 +92,7 @@ function guardMissingTables(d, missing){
   if(lost('leases')) d.leases = d.leases || [];
   return d;
 }
-const emptyData = () => ({ tenants: [], meters: {}, waterMeters: {}, payments: [], equipment: [], maintenance: [], maintTemplates: [],
-  opex: [], opexTemplates: [], settings: {}, msgRead: {}, bills: [], bank: {}, bankAdj: [], recons: [], reconCleared: [],
+const emptyData = () => ({ tenants: [], meters: {}, waterMeters: {}, payments: [], equipment: [], expenses: [], expenseTemplates: [], leaseRateChanges: [], leaseEvents: [], settings: {}, msgRead: {}, bills: [], bank: {}, bankAdj: [], recons: [], reconCleared: [],
   refunds: [], notes: [], contracts: [], misc: [], stays: [], leases: [], payDepositV: 1 });
 
 // ---------- 內容檢查：讀得進來，但內容不合理的，也當成損毀 ----------
