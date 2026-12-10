@@ -55,7 +55,10 @@ const ALL=[];
   check('還住在房間 → 不能完成，要先移出抄表', w.eval(`settleStatus(${T}).reasons.join('|')`).includes('還住在 101'));
   readAt(w,'2026-11-15'); moveOut(w,'2026-11-15');
   check('搬出後 → 合約已結束、待結清', w.eval(`tenantState(${T})`)==='movedOut' && (w.eval("currentPage='account';render()"), txt(w,'#view').includes('合約已結束、待完成')));
-  const r=w.eval(`settleStatus(${T}).reasons`); check('還差：押金沒退、12 月房租已付但解約後不用付 → 多收要退', r.some(x=>x.startsWith('押金')) && r.some(x=>x.startsWith('多收')), r.join('｜'));
+  // 3a-4 起：已收款的應收不會自動改，列成「合約變更待確認」，由使用者決定（這裡選「改成新的」）
+  check('11 月房租已付 7,500、解約後只要 3,750 → 列入合約變更待確認', w.eval(`JSON.stringify(pendingOf(${T}).map(x=>[x.row.dueDate,x.row.amount,x.want&&x.want.amount]))`)==='[["2026-11-01",7500,3750]]', w.eval(`JSON.stringify(pendingOf(${T}).map(x=>[x.row.dueDate,x.row.amount,x.want&&x.want.amount]))`));
+  w.eval(`pendingOf(${T}).forEach(x=>applyPending(${T},x.row.id)); save()`);
+  const r=w.eval(`settleStatus(${T}).reasons`); check('還差：押金沒退、11 月房租多付（改成新的之後）→ 多收要退', r.some(x=>x.startsWith('押金')) && r.some(x=>x.startsWith('多收')), r.join('｜'));
   const net2=settleUp(w,'s1','L_s1'); console.log('    （結清：'+(net2<0?'退還多收 '+(-net2):'補收 '+net2)+'、押金全退）');
   check('收齊、退押金後可以完成', w.eval(`settleStatus(${T}).ok`), w.eval(`settleStatus(${T}).reasons.join('|')`));
   w.eval("completeLease('L_s1')");
@@ -119,7 +122,7 @@ const ALL=[];
   w=await fresh(); w.eval(`${L1}.endDate='2026-10-31'; save()`);
   let conf=''; w.confirm=m=>{ conf=m; return true; };
   w.eval("openRenewLease('s1'); $('#rn_end').value='2027-10-31'; $('#rn_rent').value='8000'; click('[data-act=\"doRenewLease\"]')");
-  check('續住兩個月後才續約並調價 → 先列出會改到 11、12 月的帳', conf.includes('房租 2026-11-01 那期：$7,500 → $8,000') && conf.includes('房租 2026-12-01 那期'), conf.split('\n').slice(2,4).join(' '));
+  check('續住兩個月後才續約並調價 → 先列出會改到 11、12 月的帳（11 月已收款：不會自動改，列入待確認）', conf.includes('已收款、不會自動改：房租 2026-11-01 ～ 2026-11-30 $7,500 → 合約算出 $8,000') && conf.includes('房租 2026-12-01 那期'), conf.split('\n').slice(2,4).join(' '));
   check('續約後不再是續住，提醒消失', !w.eval(`isHoldover(${L1})`) && !w.eval(`leaseAlert(${L1})`));
 
   console.log('\n【11】更正（打錯時）');
@@ -261,9 +264,19 @@ const ALL=[];
   check('只改到還沒到期的帳（明年 2/15 解約）→ 不用確認', nConf===0 && w.eval(`${L1s}.terminatedAt`)==='2027-02-15');
   w=await fresh(); const b21=bal(w); conf=''; w.confirm=m=>{ conf=m; return false; };
   terminate(w,'2026-09-30');
-  check('解約日在過去 → 列出影響、提醒還住著（按取消就不改）', conf.includes('2026-10-01 那期：$7,500 → （取消）') && conf.includes('還住在 101') && !w.eval(`${L1s}.terminatedAt`), conf.split('\n').slice(0,4).join(' '));
+  check('解約日在過去 → 列出影響、提醒還住著（按取消就不改）', conf.includes('已收款、不會自動改：房租 2026-10-01 ～ 2026-10-31 $7,500 → 合約已不含這筆') && conf.includes('還住在 101') && !w.eval(`${L1s}.terminatedAt`), conf.split('\n').slice(0,4).join(' '));
   w.confirm=()=>true; terminate(w,'2026-09-30');
-  check('確定後 → 房租停在 9 月', rent(w).endsWith('09月 7500') && bal(w)===b21-22500, `${b21} → ${bal(w)}`);
+  check('確定後 → 已收款的 10、11 月房租列入待確認（合約已不含這筆）', w.eval(`pendingOf(${T}).filter(x=>!x.want&&x.row.kind==='rent').map(x=>x.row.dueDate).join()`)==='2026-10-01,2026-11-01', w.eval(`pendingOf(${T}).map(x=>x.row.dueDate).join()`));
+  w.eval("currentPage='account';render()");
+  check('帳款卡片標「合約變更待確認 2」', txt(w,'#view').includes('合約變更待確認 2'));
+  w.eval("openAccount('s1')");
+  check('帳款視窗列出待確認清單，每筆有「改成新的」「保持不變」', txt(w,'#modalBox').includes('合約變更待確認') && txt(w,'#modalBox').includes('合約已不含這筆') && w.document.querySelectorAll('[data-act="applyPending"]').length===2 && w.document.querySelectorAll('[data-act="keepPending"]').length===2);
+  conf=''; w.confirm=m=>{ conf=m; return true; }; w.eval("click('[data-act=\"applyPending\"]')");
+  check('10 月「改成新的」→ 先說明已收的 7,500 會變成未沖銷收款', conf.includes('房租 2026-10-01 ～ 2026-10-31 $7,500 → 合約已不含這筆') && conf.includes('$7,500 會變成未沖銷收款'), conf.split('\n').slice(0,4).join(' '));
+  check('拿掉 10 月 → 剩 1 筆待確認，出現未沖銷收款 7,500', w.document.querySelectorAll('[data-act="applyPending"]').length===1 && w.eval(`creditOf(${T})`)===7500, w.eval(`creditOf(${T})`));
+  w.eval("click('[data-act=\"keepPending\"]')");
+  check('11 月「保持不變」→ 不再列出，記成不跟著合約更新', !txt(w,'#modalBox').includes('合約變更待確認') && w.eval("data.charges.some(c=>c.frozen&&c.dueDate==='2026-11-01')"));
+  check('房租停在 9 月；11 月照原本收 7,500', rent(w).endsWith('09月 7500') && bal(w)===b21-22500+7500, `${b21} → ${bal(w)}`);
 
 
   console.log('\n【22】還沒起租就解約（取消合約）：押金只算已收的');
@@ -307,7 +320,7 @@ const ALL=[];
   const why=w.eval("newLeaseBlock({id:'X'},{roomId:'101',startDate:'2027-01-01',endDate:'2027-12-31'})");
   check('101 王小明續住中 → 不能簽 101 給別人', why.includes('續住中、還沒約定搬出日），請先幫他解約'), why);
   // 撤銷解約也先列出影響
-  w=await fresh(); w.confirm=()=>true; terminate(w,'2026-09-30');
+  w=await fresh(); w.confirm=()=>true; terminate(w,'2026-09-30'); w.eval(`pendingOf(${T}).forEach(x=>applyPending(${T},x.row.id)); save()`);
   conf=''; w.confirm=m=>{ conf=m; return false; }; w.eval("undoTerminateLease('s1')");
   check('撤銷過去的解約 → 先列出影響（按取消就不改）', conf.includes('會改到「已經到期」的帳') && conf.includes('2026-10-01 那期：（沒有） → $7,500') && w.eval(`${L1s}.terminatedAt`)==='2026-09-30', conf.split('\n').find(x=>x.includes('10-01'))||'');
 
@@ -380,7 +393,8 @@ const ALL=[];
   check('續住那幾期註明月繳、續住中', w.eval(`chargesOf(${T}).filter(i=>i.type==='房租'&&i.due>='2026-11-01').every(i=>i.desc.includes('（月繳）')&&i.desc.includes('續住中'))`));
   conf=''; w.confirm=m=>{ conf=m; return true; };
   w.eval("openRenewLease('s1'); $('#rn_end').value='2027-10-31'; click('[data-act=\"doRenewLease\"]')");
-  check('續約照年繳 → 11/1 起追溯成一期年繳 90,000，續約前先列出影響', rents(w)==='2026-06-01 37500、2026-11-01 90000' && conf.includes('2026-11-01 那期：$7,500 → $90,000') && conf.includes('2026-12-01 那期：$7,500 → （取消）'), rents(w));
+  check('續約照年繳 → 11/1 起追溯成一期年繳 90,000，續約前先列出影響', rents(w)==='2026-06-01 37500、2026-11-01 90000' && (conf.includes('2026-11-01 那期：$7,500 → $90,000') || conf.includes('已收款、不會自動改：房租 2026-11-01 ～ 2026-11-30 $7,500 → 合約算出 $90,000'))
+    && (conf.includes('2026-12-01 那期：$7,500 → （取消）') || conf.includes('已收款、不會自動改：房租 2026-12-01 ～ 2026-12-31 $7,500 → 合約已不含這筆')), rents(w) + '｜' + conf.split('\n').filter(x=>x.includes('2026-1')).join(' '));
   w=await fresh(); w.eval(`Object.assign(${L1s},{payCycle:'quarter',endDate:'2026-10-31'}); save()`); moveOut(w,'2026-11-20');
   check('季繳續住到 11/20 搬走 → 11 月按比例（20/30）', rents(w).endsWith('2026-11-01 5000'), rents(w).split('、').pop());
 

@@ -34,6 +34,8 @@ function renderAccount(){
     else if(mItems.every(i => i.due > now)) status = '<span class="chip">尚未到期</span>';
     else                          status = '<span class="chip owe">未收</span>';
     if(arrears > 0) status += `<span class="chip owe" style="${status ? 'margin-left:4px' : ''}">前期欠 ${money(arrears)}</span>`;   // 不只看本月：前期還欠就標出來
+    const pend = pendingOf(t).length;                                // 合約變更後，已收款的應收沒跟著改 → 等使用者決定
+    if(pend) status += `<span class="chip part" style="${status ? 'margin-left:4px' : ''}" title="已收款的應收，合約變更後沒有自動跟著改，點帳款明細決定">合約變更待確認 ${pend}</span>`;
 
     const lines = mItems.map((i,k) => `
       <tr><td>${k===0 || mItems[k-1].due !== i.due ? i.due.slice(5).replace('-','/') : ''}</td><td>${i.type}</td>
@@ -496,7 +498,7 @@ function openAccount_(id, lid){
                : i.covered > 0 ? `<span class="part-mark">已收 ${money(i.covered)}</span>` : '';
     return `
     <tr class="${i.due > now ? 'future' : ''} ${first ? 'grp-first' : 'grp-rest'} ${i.deposit ? 'dep-row' : ''}"><td>${first ? esc(i.due) : ''}</td><td>${i.type}</td>
-      <td class="desc">${esc(i.desc)}</td><td class="num">${i.refunded ? `<s class="muted">${money(i.origAmount)}</s>` : money(i.amount)}</td>
+      <td class="desc">${esc(i.desc)}${i.pending ? ' <span class="chip part small">合約變更待確認</span>' : ''}</td><td class="num">${i.refunded ? `<s class="muted">${money(i.origAmount)}</s>` : money(i.amount)}</td>
       <td class="mark-cell">${mark}</td>
       <td>${i.period && i.period.partial ? `<button class="btn sm" data-act="editRentAmt" data-id="${t.id}" data-key="${esc(i.period.key)}">調整金額</button>` : ''}
         ${i.due > now && i.covered < i.amount ? '<span class="small muted">未到期</span>' : ''}</td></tr>`; }).join('');
@@ -510,7 +512,7 @@ function openAccount_(id, lid){
       <div>到期應收<b>${money(a.dueTotal)}</b></div><div>已收${a.refunded ? '<span class="small">（已扣退款）</span>' : ''}<b>${money(a.paid)}</b></div>
       <div>${a.balance >= 0 ? '尚欠' : '預收'}<b class="${a.balance>0?'owe-text':''}">${money(Math.abs(a.balance))}</b></div></div>${(c => c > 0 && openCharges(t).length ? `
     <div class="credit-hint small" style="margin:6px 0">有未沖銷收款 <b>${money(c)}</b>（還沒沖到任何應收）
-      <button class="btn sm" data-act="settleCredit" data-id="${t.id}">依序沖銷</button></div>` : '')(creditOf(t))}
+      <button class="btn sm" data-act="settleCredit" data-id="${t.id}">依序沖銷</button></div>` : '')(creditOf(t))}${pendingBox(t)}
 
     <div class="section">新增收款</div>
     <div class="form pay-form">
@@ -589,5 +591,37 @@ function deletePayment(pid, tid){
   const change = () => { data.payments = data.payments.filter(x => x.id !== pid); dropAllocs({ paymentId: pid }); };
   if(!confirm(`確定刪除 ${p.date} 的收款 ${money(p.amount)}？` + moneyChangeText(t, change))) return;
   change();
+  save(); render(); openAccount(tid);
+}
+
+// 合約變更待確認：已收款的應收，合約（抄表）改了之後沒有自動跟著改 → 逐筆選「改成新的」或「保持不變」
+function pendingBox(t){
+  const list = pendingOf(t);
+  if(!list.length) return '';
+  return `
+    <div class="section">合約變更待確認</div>
+    <div class="small muted" style="margin-bottom:6px">這幾筆已經收過款，合約（或抄表）改了之後沒有自動跟著改。「改成新的」：已收超過新金額的部分（或拿掉的那筆已收的錢）會變成未沖銷收款，可以退還或沖到別的帳；「保持不變」：照原本的金額，之後不再跟著合約更新。</div>
+    <div class="tbl-wrap"><table class="mtable pending"><thead><tr><th>應收日</th><th>項目</th><th class="num">目前</th><th class="num">合約算出</th><th class="num">已收</th><th></th></tr></thead><tbody>
+    ${list.map(x => { const r = x.row; return `<tr><td>${esc(r.dueDate)}</td><td class="desc">${esc(KIND_TYPE[r.kind] || '其他')} ${esc(r.periodFrom ? md(r.periodFrom) + '～' + md(r.periodTo) : r.description || '')}</td>
+      <td class="num">${money(r.amount)}</td><td class="num">${x.want ? money(x.want.amount) + (x.want.dueDate !== r.dueDate ? `<div class="small muted">應收日 ${esc(x.want.dueDate)}</div>` : '') : '<span class="warn">合約已不含這筆</span>'}</td>
+      <td class="num">${money(x.paid)}</td>
+      <td><button class="btn sm" data-act="applyPending" data-id="${t.id}" data-charge="${esc(r.id)}">改成新的</button>
+        <button class="btn sm" data-act="keepPending" data-id="${t.id}" data-charge="${esc(r.id)}">保持不變</button></td></tr>`; }).join('')}
+    </tbody></table></div>
+    ${list.length > 1 ? `<div style="display:flex;justify-content:flex-end;margin-top:6px"><button class="btn sm" data-act="applyAllPending" data-id="${t.id}">全部改成新的</button></div>` : ''}`;
+}
+// 改成新的（一筆或全部）：先說明會變成未沖銷收款的金額
+function doApplyPending(tid, chargeId){
+  const t = data.tenants.find(x => x.id === tid), list = pendingOf(t).filter(x => !chargeId || x.row.id === chargeId);
+  if(!list.length) return;
+  const freed = list.reduce((a, x) => a + Math.max(0, x.paid - (x.want ? x.want.amount : 0)), 0);
+  if(!confirm(`改成合約現在算的：\n\n・${list.map(pendingText).join('\n・')}`
+    + (freed > 0 ? `\n\n已收的錢有 ${money(freed)} 會變成未沖銷收款（可以退還，或沖到別的帳）。` : '') + '\n\n確定嗎？')) return;
+  list.forEach(x => applyPending(t, x.row.id));
+  save(); render(); openAccount(tid);
+}
+function doKeepPending(tid, chargeId){
+  const t = data.tenants.find(x => x.id === tid);
+  keepPending(t, chargeId);
   save(); render(); openAccount(tid);
 }

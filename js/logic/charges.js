@@ -135,32 +135,43 @@ function migrateLedger(d){
    ---------------------------------------------------------
    應收：data.charges；沖帳：data.allocations（{ id, paymentId 或 refundId, chargeId, amount }）
    同步（planSync）：照合約、入住、抄表、退款重新產生應收，用產生來源（genKey）跟存起來的比對
-     新的 → 加上；變了 → 更新；不再產生的 → 拿掉（已經沖過帳的也一樣：解約、續約、更正、改抄表都會先列出影響、確認後才改）
-       金額變少、沖帳超過新金額 → 多的沖帳收回（最後沖的先收回），那些錢變成未沖銷收款
-       拿掉的應收 → 沖帳一起拿掉，錢變成未沖銷收款
+     新的 → 加上；變了 → 更新；不再產生的 → 拿掉
+     已經沖過帳的 → 不自動改（金額、應收日、期間都照存起來的；不再產生的也留著）：
+       列成「合約變更待確認」（pendingOf），由使用者逐筆決定：
+         改成新的（applyPending）：金額變少、沖帳超過新金額 → 多的收回，那些錢變成未沖銷收款；拿掉 → 沖帳一起拿掉
+         保持不變（keepPending）：記 frozen，之後不再跟著合約更新、不再列出
+       只有說明文字不同（金額、日期都一樣）→ 直接更新說明
      手動新增的（沒有 genKey）→ 不動
    計算一律讀 ledgerFor(t)：存起來的應收「套用同步之後」的樣子（還沒存也一樣，試算時也看得到）；
    存檔前 syncLedger() 把同步的結果寫進 data.charges
    ========================================================= */
 const KIND_TYPE = { rent:'房租', deposit:'押金', deposit_deduct:'押金扣款', penalty:'違約金', elec:'電費', water:'水費', other:'其他' };
 const SYNC_FIELDS = ['kind','leaseId','tenantId','roomId','dueDate','amount','periodFrom','periodTo','meterReadingId','usage','rate','description','originalAmount'];
+// 已收款的應收：這幾個欄位不同才算「會改到帳」，要列出來給使用者決定（其他欄位只是說明，直接更新）
+const MONEY_FIELDS = ['kind','leaseId','dueDate','amount','periodFrom','periodTo','meterReadingId','usage','rate'];
+const sameFields = (a, b, fs) => fs.every(f => JSON.stringify(a[f]) === JSON.stringify(b[f]));
+const copyFields = (to, from, fs) => { fs.forEach(f => { if(from[f] == null) delete to[f]; else to[f] = from[f]; }); return to; };
 // 某一筆應收沖帳的合計
 const allocsTo = id => rowsWhere('allocations', 'chargeId', id);
 const paidTo = id => allocsTo(id).reduce((a, x) => a + x.amount, 0);
 // 某份合約收到的押金（沖到押金那筆的合計）
 const depositPaidOf = lid => paidTo(chargeRowId('dep|' + lid));
 // 畫面用的應收項目：產生器的那一筆（有房租期別、抄表等資料）配上存起來的金額
-function ledgerItem(row, gi){
+//   want：已收款、合約變更後沒跟著改的那一筆，合約現在算出來的樣子（null＝合約已不含這筆）；undefined＝沒有待確認
+function ledgerItem(row, gi, want){
+  let i;
   if(gi){
-    const i = { ...gi, chargeId: row.id };
+    i = { ...gi, chargeId: row.id, due: row.dueDate };
     if(i.deposit){ i.origAmount = row.amount; i.amount = i.refunded ? 0 : row.amount; }
     else i.amount = row.amount;
-    if(!i.deposit && row.amount !== gi.amount) i.stale = { amount: gi.amount };   // 已收款、沒有跟著合約改：產生器現在算的金額
-    return i;
+    if(want !== undefined && !i.deposit) i.desc = row.description || i.desc;   // 還沒確認：說明照存起來的（期間、度數是當初的）
+  } else {
+    i = { type: KIND_TYPE[row.kind] || '其他', kind: row.kind, leaseId: row.leaseId, roomId: row.roomId || '', due: row.dueDate,
+      amount: row.amount, chargeId: row.id, desc: row.description || '' };
+    if(row.kind === 'deposit'){ i.deposit = true; i.origAmount = row.amount; i.refunded = ''; }
   }
-  return { type: KIND_TYPE[row.kind] || '其他', kind: row.kind, leaseId: row.leaseId, roomId: row.roomId || '', due: row.dueDate,
-    amount: row.amount, chargeId: row.id, orphan: !!row.genKey,
-    desc: (row.description || '') + (row.genKey ? '（合約已變更、這筆已收款，沒有跟著拿掉）' : '') };
+  if(want !== undefined) i.pending = want ? { amount: want.amount, dueDate: want.dueDate, desc: want.description || '' } : { removed: true };
+  return i;
 }
 function planSync(t){
   const items = chargesOf(t), gen = generateCharges(t, items);
@@ -171,11 +182,19 @@ function planSync(t){
     const row = chargeRow(g), s = byKey.get(g.key);
     if(!s){ add.push(row); list.push({ row, gi: items[k] }); return; }
     byKey.delete(g.key);
-    if(SYNC_FIELDS.every(f => JSON.stringify(s[f]) === JSON.stringify(row[f]))){ list.push({ row: s, gi: items[k] }); return; }
-    const u = { ...s }; SYNC_FIELDS.forEach(f => { if(row[f] == null) delete u[f]; else u[f] = row[f]; });
+    if(sameFields(s, row, SYNC_FIELDS)){ list.push({ row: s, gi: items[k] }); return; }
+    if(s.frozen){ list.push({ row: s, gi: items[k] }); return; }                       // 使用者選了保持不變
+    if(paidTo(s.id) > 0 && !sameFields(s, row, MONEY_FIELDS)){                         // 已收款、會改到帳 → 不動，列出來
+      kept.push({ row: s, want: row }); list.push({ row: s, gi: items[k], want: row }); return;
+    }
+    const u = copyFields({ ...s }, row, SYNC_FIELDS);
     update.push({ from: s, to: u }); list.push({ row: u, gi: items[k] });
   });
-  byKey.forEach(s => remove.push(s));
+  byKey.forEach(s => {
+    if(s.frozen) list.push({ row: s, gi: null });
+    else if(paidTo(s.id) > 0){ kept.push({ row: s, want: null }); list.push({ row: s, gi: null, want: null }); }
+    else remove.push(s);
+  });
   stored.filter(c => !c.genKey).forEach(s => list.push({ row: s, gi: null }));
   list.sort((a, b) => (a.row.dueDate < b.row.dueDate ? -1 : a.row.dueDate > b.row.dueDate ? 1 : 0));   // 依應收日（同一天照原本順序）
   return { list, add, update, remove, kept };
@@ -184,7 +203,7 @@ function planSync(t){
 //   items 跟 charges 一一對應（第 k 筆對第 k 筆），依應收日排序
 function ledgerFor(t){
   return cached('ledger|' + t.id, () => {
-    const plan = planSync(t), charges = plan.list.map(x => x.row), items = plan.list.map(x => ledgerItem(x.row, x.gi));
+    const plan = planSync(t), charges = plan.list.map(x => x.row), items = plan.list.map(x => ledgerItem(x.row, x.gi, x.want));
     const allocations = charges.flatMap(c => allocsTo(c.id)), paid = {};
     allocations.forEach(a => { paid[a.chargeId] = (paid[a.chargeId] || 0) + a.amount; });
     return { charges, items, allocations, paid };
@@ -311,4 +330,24 @@ function recordRefund(rec){
     }
   }
   return rec;
+}
+
+// ---------- 合約變更待確認：已收款的應收，合約（抄表）改了之後沒有自動跟著改 ----------
+// 某位房客待確認的清單：[{ row: 存起來的那一筆, want: 合約現在算出來的（null＝合約已不含這筆）, paid: 已沖帳 }]
+const pendingOf = t => planSync(t).kept.map(x => ({ ...x, paid: paidTo(x.row.id) }));
+const dropAllocsTo = chargeId => { data.allocations = (data.allocations || []).filter(a => a.chargeId !== chargeId); };
+// 改成新的：照合約現在算的更新（金額變少 → 多的沖帳收回，變成未沖銷收款）；合約已不含這筆 → 拿掉、沖帳一起拿掉
+function applyPending(t, chargeId){
+  const x = pendingOf(t).find(p => p.row.id === chargeId); if(!x) return false;
+  const s = data.charges.find(c => c.id === chargeId); if(!s) return false;
+  if(x.want) copyFields(s, x.want, SYNC_FIELDS);
+  else { data.charges = data.charges.filter(c => c.id !== chargeId); dropAllocsTo(chargeId); }
+  syncLedger();
+  return true;
+}
+// 保持不變：之後不再跟著合約更新、不再列出
+function keepPending(t, chargeId){
+  const s = data.charges.find(c => c.id === chargeId); if(!s) return false;
+  s.frozen = true;
+  return true;
 }

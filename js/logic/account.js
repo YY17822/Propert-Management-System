@@ -36,12 +36,14 @@ function dueImpact(t, change){
   const now = today();
   const pick = a => a.items.filter(i => i.due <= now);
   const adjusted = () => leasesOf(t.id).flatMap(l => rentPeriods(l).filter(p => p.adjusted));   // 改成自訂金額的期別
-  const before = accountOf(t), b = pick(before), adjB = adjusted();
-  const [after, adjA] = trialChange(t, change, () => [accountOf(t), adjusted()]);
-  const a = pick(after);
+  // 已收款的應收不會自動改：這次修改會新增哪幾筆「合約變更待確認」
+  const keptKey = x => x.row.id + '|' + (x.want ? x.want.amount + '|' + x.want.dueDate : '-');
+  const before = accountOf(t), b = pick(before), adjB = adjusted(), kB = new Set(pendingOf(t).map(keptKey));
+  const [after, adjA, kA] = trialChange(t, change, () => [accountOf(t), adjusted(), pendingOf(t)]);
+  const a = pick(after), newKept = kA.filter(x => !kB.has(keptKey(x)));
   const lost = adjB.filter(p => !adjA.some(q => q.key === p.key || (q.from === p.from && q.amount === p.amount)));   // 期間變了，自訂金額不再適用
   const key = i => [i.type, i.due, i.amount].join('|');
-  if(JSON.stringify(b.map(key)) === JSON.stringify(a.map(key)) && !lost.length) return '';
+  if(JSON.stringify(b.map(key)) === JSON.stringify(a.map(key)) && !lost.length && !newKept.length) return '';
   const lines = [];
   lost.forEach(p => lines.push(`房租 ${p.from} ～ ${p.to} 原本的自訂金額 ${money(p.amount)} 會取消，改回按比例的建議金額（期間變了）`));
   // 房租：逐期比較
@@ -59,11 +61,19 @@ function dueImpact(t, change){
     if(sb !== sa) lines.push(`${tp}（已到期合計）：${money(sb)} → ${money(sa)}`);
     else if(db !== da) lines.push(`${tp} 的應收日會改變`);
   });
+  newKept.forEach(x => lines.push(`已收款、不會自動改：${pendingText(x)}（確定後列在帳款的「合約變更待確認」，由你決定要不要改）`));
   const bal = x => (x >= 0 ? '尚欠 ' : '預收 ') + money(Math.abs(x));
   lines.push(`目前帳款：${bal(before.balance)} → ${bal(after.balance)}`);
   return '・' + lines.join('\n・');
 }
 
+// 待確認的一筆：「房租 2026-12-01 ～ 2026-12-31 $7,500 → 合約算出 $8,000」
+function pendingText(x){
+  const r = x.row, what = `${KIND_TYPE[r.kind] || '其他'} ${r.periodFrom ? `${r.periodFrom} ～ ${r.periodTo}` : r.dueDate}`;
+  if(!x.want) return `${what} ${money(r.amount)} → 合約已不含這筆`;
+  return `${what} ${money(r.amount)} → 合約算出 ${money(x.want.amount)}${x.want.dueDate !== r.dueDate ? `（應收日 ${r.dueDate} → ${x.want.dueDate}）` : ''}`
+    + (x.want.periodFrom && (x.want.periodFrom !== r.periodFrom || x.want.periodTo !== r.periodTo) ? `（期間改成 ${x.want.periodFrom} ～ ${x.want.periodTo}）` : '');
+}
 // 某位房客的全部應收項目（所有合約＋所有入住）
 //   每一筆帶 leaseId：屬於哪一份合約
 function chargesOf(t){ return cached('chg|' + t.id, () => chargesOf_(t)); }

@@ -22,7 +22,7 @@ function roomUtility(kind, no, t, acc){
     return `<div class="util"><div class="util-h">${K.icon} ${name}</div>
       <div class="small muted">${last ? `空房・最新抄表 ${esc(last.date)}・${last.value} 度` : '尚無抄表紀錄'}</div></div>`;
   }
-  const items = acc.items.filter(i => i.kind === kind && i.roomId === no);   // 只看這間房的表產生的費用
+  const items = acc.items.filter(i => i.kind === kind && i.roomId === no && i.reading);   // 只看這間房的表產生的費用（抄表已刪掉、但已收款留著的應收沒有抄表資料，在帳款明細看）
   if(!items.length){
     const rate = rateAt(leaseOfStay(openStayOf(t.id)) || currentLease(t), kind, now);
     return `<div class="util"><div class="util-h">${K.icon} ${name}</div>

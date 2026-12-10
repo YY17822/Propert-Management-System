@@ -43,6 +43,10 @@ const STEPS=[
  ...PAGES.map(p=>`currentPage='${p}';render()`),
  "rptBasis='cash';currentPage='report';render()",
 ];
+// 刻意改變的地方（只在跟改結構前的版本比時才會不同）：{ 步驟: [不比的欄位] }
+//   66：改 201 電表初始度數 → 那期電費已收款（$660 → 合約算出 $1,210），3a-4 起不自動改、列入「合約變更待確認」，
+//       所以舊版多一則催繳（分頁上的提醒數 2），新版維持 1。資料（data）、畫面（view）照樣比
+const KNOWN_STEPS = process.env.AS_TABLES ? { 66: ['tabs'] } : {};
 // AS_TABLES=1（第 2 階段起）：兩邊的 data 都用「新版的轉換程式」轉成新架構資料表再比
 //   （記憶體裡的格式改了，例如維護整修、管銷、帳單合成一張支出；比的是內容，不是格式）
 let asTables=j=>j;
@@ -74,7 +78,8 @@ const textDiff=(a,b)=>{ let i=0; while(i<a.length && a[i]===b[i]) i++; return '�
     const snap=x=>{ x.log.length=0; let err=''; try{ x.w.eval(STEPS[i]); }catch(e){ err='THROW:'+e.message; }
       return JSON.stringify({err, log:x.log.slice(), data:asTables(x.w.eval('JSON.stringify(data)')), view:sameNames(x.w.document.getElementById('view').innerHTML), modal:x.w.document.getElementById('modal').className+x.w.document.getElementById('modalBox').innerHTML, tabs:x.w.document.getElementById('tabs').innerHTML, ver:x.w.document.getElementById('version').textContent}); };
     const strip=j=>process.env.IGNORE_VER?JSON.stringify({...JSON.parse(j),ver:''}):j;
-    const a=strip(snap(A)), b=strip(snap(B));
+    const known=j=>{ if(!KNOWN_STEPS[i]) return j; const o=JSON.parse(j); KNOWN_STEPS[i].forEach(k=>{ o[k]='（已知差異，不比）'; }); return JSON.stringify(o); };
+    const a=known(strip(snap(A))), b=known(strip(snap(B)));
     if(a!==b){ diff++; const pa=JSON.parse(a), pb=JSON.parse(b); for(const k of Object.keys(pa)) if(!(process.env.IGNORE_VER && k==='ver') && JSON.stringify(pa[k])!==JSON.stringify(pb[k])) console.log(`步驟 ${i} [${k}] 不同：`, STEPS[i].slice(0,60), '\n    ' + (k==='data' ? firstDiff(JSON.parse(pa[k]),JSON.parse(pb[k])) : typeof pa[k]==='string' && typeof pb[k]==='string' ? '舊：'+textDiff(pa[k],pb[k]) : '舊：'+JSON.stringify(pa[k]).slice(0,200)+'\n    新：'+JSON.stringify(pb[k]).slice(0,200))); }
     if(JSON.parse(a).err) console.log(`步驟 ${i} 兩邊都出錯:`, JSON.parse(a).err);
   }

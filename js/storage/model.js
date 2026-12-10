@@ -156,7 +156,7 @@ const SPEC = {
   charges:      [['gen_key','genKey','t'],['lease_id','leaseId','ref'],['tenant_id','tenantId','ref'],['room_id','roomId','r'],['kind','kind','t'],
                  ['period_from','periodFrom','d'],['period_to','periodTo','d'],['due_date','dueDate','d'],['amount','amount','n'],
                  ['original_amount','originalAmount','n'],['adjust_note','adjustNote','t'],['meter_reading_id','meterReadingId','ref'],
-                 ['usage','usage','n'],['rate','rate','n'],['reminded_at','remindedAt','t'],['description','description','t']],
+                 ['usage','usage','n'],['rate','rate','n'],['reminded_at','remindedAt','t'],['description','description','t'],['frozen','frozen','b']],
   allocations:  [['payment_id','paymentId','ref'],['refund_id','refundId','ref'],['charge_id','chargeId','ref'],['amount','amount','n']],
   bankAccounts: [['name','name','t'],['bank_name','bankName','t'],['account_no','accountNo','t'],['holder','holder','t'],
                  ['opening_date','openingDate','d'],['opening_balance','openingBalance','n'],['active','active','b']]

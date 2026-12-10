@@ -2,7 +2,8 @@
 //   用範例資料的王小明（s1，101 房），「今天」固定 2026-12-10：
 //   1. 收款依序沖：先沖最舊的、沖完還有剩 → 未沖銷收款
 //   2. 之後新產生的應收（抄表）不會自動用未沖銷收款沖；按「依序沖銷」才沖
-//   3. 解約 → 已收款的期別拿掉，沖帳一起拿掉，錢變成未沖銷收款（帳款淨額不變）
+//   3. 解約 → 已收款的期別不自動改，列成「合約變更待確認」；保持不變（frozen）不再列出；
+//      改成新的 → 拿掉，沖帳一起拿掉，錢變成未沖銷收款（帳款淨額不變）
 //   4. 刪掉收款 → 它的沖帳一起拿掉；沖帳都指向存在的應收、收款
 //   5. 退還多收的錢超過未沖銷收款 → 從最後沖的收回
 const fs = require('fs'), path = require('path'), vm = require('vm');
@@ -48,15 +49,26 @@ const used = run('settleCredit(T())');
 const ui2 = JSON.parse(run(`JSON.stringify(A().items.find(i => i.reading && i.reading.id === 'rNew' && i.kind === 'elec'))`));
 check('依序沖銷 → 電費沖齊，未沖銷收款少了電費的金額', ui2.covered === ui2.amount && run('creditOf(T())') === 5000 - ui2.amount && used === ui2.amount, `${ui2.covered}/${ui2.amount}，剩 ${run('creditOf(T())')}`);
 
-console.log('\n【3】解約 → 已收款的期別拿掉，錢變成未沖銷收款');
+console.log('\n【3】解約 → 已收款的期別不自動改，列成「合約變更待確認」，逐筆決定');
 const bal3 = run('A().balance'), credit3 = run('creditOf(T())');
+const laterN = run(`A().items.filter(i => i.type === '房租' && i.due > '2027-01-31').length`);
 const later = run(`A().items.filter(i => i.type === '房租' && i.due > '2027-01-31').reduce((x, i) => x + i.covered, 0)`);
 check('2027/2 以後的房租原本已沖帳', later > 0, later);
 run(`data.leases.find(l => l.id === 'L_s1').terminatedAt = '2027-01-31'; syncLedger()`);
-check('2027/2 以後的房租不見了', run(`A().items.filter(i => i.type === '房租' && i.due > '2027-01-31').length`) === 0);
-check('沖帳一起拿掉，錢變成未沖銷收款', run('creditOf(T())') === credit3 + later, `${credit3} + ${later} → ${run('creditOf(T())')}`);
-check('帳款淨額＝到期應收－已收：還沒到期的拿掉，到期的不變', run('A().balance') === bal3, `${bal3} → ${run('A().balance')}`);
+check('已收款的房租不會自動拿掉', run(`A().items.filter(i => i.type === '房租' && i.due > '2027-01-31').length`) === laterN);
+check('全部列入待確認（合約已不含這筆）', run(`pendingOf(T()).length`) === laterN && run(`pendingOf(T()).every(x => x.want === null)`), run(`pendingOf(T()).length`));
+check('帳上標示待確認', run(`A().items.filter(i => i.pending && i.pending.removed).length`) === laterN);
+check('未沖銷收款不變（還沒決定）', run('creditOf(T())') === credit3);
+const firstId = run(`pendingOf(T())[0].row.id`), firstPaid = run(`pendingOf(T())[0].paid`);
+run(`keepPending(T(), '${firstId}'); syncLedger()`);
+check('第一筆「保持不變」→ 不再列出、還在帳上', run(`pendingOf(T()).length`) === laterN - 1 && run(`data.charges.some(c => c.id === '${firstId}' && c.frozen)`));
+run(`pendingOf(T()).map(x => x.row.id).forEach(id => applyPending(T(), id))`);
+check('其他「改成新的」→ 拿掉，沖帳一起拿掉，錢變成未沖銷收款', run(`pendingOf(T()).length`) === 0
+  && run(`A().items.filter(i => i.type === '房租' && i.due > '2027-01-31').length`) === 1
+  && run('creditOf(T())') === credit3 + later - firstPaid, `${credit3} + ${later} - ${firstPaid} → ${run('creditOf(T())')}`);
+check('帳款淨額：還沒到期的拿掉，到期的不變', run('A().balance') === bal3, `${bal3} → ${run('A().balance')}`);
 check('沖帳都指向存在的應收、收款', run('fk()'));
+run(`data.charges.find(c => c.id === '${firstId}').frozen = false; applyPending(T(), '${firstId}')`);   // 後面的測試：回到合約的樣子
 
 console.log('\n【4】刪掉收款 → 它的沖帳一起拿掉');
 run(`data.payments = data.payments.filter(p => p.id !== 'pX'); dropAllocs({ paymentId:'pX' }); syncLedger()`);
