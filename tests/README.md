@@ -115,6 +115,9 @@ node tests/export.test.js
 node tests/baseline.js check            # 跟基準比對
 node tests/baseline.js check lease_012  # 只跑某一份測試資料
 ```
+刻意改變的地方記在 `tests/baseline/known.json`（放進 git）：每一處的路徑、基準值、現在的值都要完全一樣才算已知差異，其他差異照樣會失敗。
+目前的已知差異（3a-3）：現金報表改讀沖帳紀錄 → 6 份測試資料（換房、退還多收的錢）的收款歸到房租／水電／其他的金額不同，總額不變。
+確認新的差異是刻意的之後，用 `node tests/baseline.js known` 重新記下。
 測試資料：範例資料＋ `tests/baseline/datasets/`（租約測試 66 個情境結束時的資料，
 用 `DUMP_DATASETS=tests/baseline/datasets node tests/lease.test.js` 產生），每份在 4 個固定的「今天」各算一次。
 基準檔（`tests/baseline/*.snap.json`）很大，不放進 git；用標籤 baseline-v0（改結構前的程式）重新產生：
@@ -146,7 +149,12 @@ node tests/charges.test.js
 ```
 node tests/ledger.test.js
 ```
-範例資料＋ 66 個情境 × 4 個日期：每位房客用 ledgerOf 產生應收和沖帳（還沒在讀檔時執行，3a-3 才會）。
+範例資料＋ 66 個情境 × 4 個日期：每位房客用 ledgerOf 產生應收和沖帳（3a-3 起計算讀它、存檔時寫進資料表）。
 檢查每一筆應收的沖帳合計＝目前的計算（accountOf）的「已收」（押金已退還的＝當初收到的押金合計）；
 沖帳不超過應收、一筆收款沖出去的不超過收款金額；轉成資料表符合規格、轉回來一樣。
-最後列出「收款沖到房租／水電／其他」跟現金報表不同的房客數（只是參考：換房時舊合約先沖、退還多收的錢從沖帳收回，總額不變）。
+最後列出「收款沖到房租／水電／其他」跟現金報表不同的房客數（3a-3 起現金報表也讀沖帳，應該是 0）。
+
+## 第 3 階段 3a-3 起的測試調整
+- storage.test.js：收一筆款、刪一筆收款時連同那筆的沖帳一起寫入／刪除；抄一次表時多寫一筆產生的電費應收
+- resilience.test.js：存檔失敗期間收一筆款，待存清單多一筆沖帳（房客、收款、沖帳共 3 筆）
+- equivalence.test.js（AS_TABLES）：應收明細、沖帳是改結構前沒有的表，不比資料；帳款數字照樣比畫面

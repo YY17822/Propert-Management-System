@@ -216,6 +216,12 @@ async function load(){
 // 資料表 → data：新格式（第 1 階段起）或舊格式都可以
 const tablesToData = tb => isV2Tables(Object.keys(tb)) ? fromTables(tb) : fromTablesV1(tb);
 
+// 目前的 data → 資料表（存檔、待存清單、備份都用這個）
+//   第 3 階段起：應收明細、沖帳由程式產生，轉換前先更新（syncLedger）
+function dataTables(){
+  if(typeof syncLedger === 'function') syncLedger();
+  return toTables(data);
+}
 // ---------- 存檔：待存清單＋自動重試 ----------
 //   永遠拿「目前的 data」跟「確定已存進去的內容」比對 → 失敗的修改會一直留在待存清單，存成功才算數
 const SAVE_RETRY_MS = 5000;
@@ -223,7 +229,7 @@ let flushPromise = null, flushing = false, flushAgain = false, retryTimer = null
 
 function pendingOps(tbIn){
   if(!data) return { ops: [], count: 0, byTable: {} };
-  const tb = tbIn || toTables(data), ops = [], byTable = {};
+  const tb = tbIn || dataTables(), ops = [], byTable = {};
   let count = 0;
   const names = new Set([...Object.keys(tb), ...Object.keys(confirmed)]);
   names.forEach(t => {
@@ -261,7 +267,7 @@ function flushSave(start){
     try{
       do{
         flushAgain = false;
-        const tb = toTables(data);
+        const tb = dataTables();
         const problems = validateAll(tb);                    // 存檔前依資料表規格檢查：不符合的不存（程式有錯才會發生）
         if(problems.length){ const e = new Error('資料不符合資料表規格，這次沒有存檔：' + problems.slice(0, 3).join('；')); e.schema = problems; throw e; }
         const { ops } = pendingOps(tb);                      // 這一輪要存的（先算好，存的時候 data 再變也不影響）
@@ -330,7 +336,7 @@ function buildBackup(){
   return {
     app: '園後街套房管理', version: APP_VERSION, storage: CONFIG.storage, exportedAt: new Date().toISOString(),
     note: StoreState.broken.length ? '有資料表讀不進來：tables 是讀得到的資料，broken 是讀不進來那幾張表的原始內容' : '目前畫面上的資料（含還沒存進去的修改）',
-    tables: StoreState.mode === 'readonly' || !data ? StoreState.loadedTables : toTables(data),
+    tables: StoreState.mode === 'readonly' || !data ? StoreState.loadedTables : dataTables(),
     broken: StoreState.broken.map(b => ({ table: b.table, label: b.label, error: b.error, raw: b.raw }))
   };
 }

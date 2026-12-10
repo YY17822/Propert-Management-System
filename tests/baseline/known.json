@@ -1,0 +1,62 @@
+{
+ "lease_017": [
+  "2026-06-15.report.cash.2026-12|rent|103：基準 330 → 現在 undefined",
+  "2026-06-15.report.cash.2026-12|util|101：基準 undefined → 現在 330",
+  "2026-12-06.report.cash.2026-12|rent|103：基準 330 → 現在 undefined",
+  "2026-12-06.report.cash.2026-12|util|101：基準 undefined → 現在 330",
+  "2026-12-10.report.cash.2026-12|rent|103：基準 330 → 現在 undefined",
+  "2026-12-10.report.cash.2026-12|util|101：基準 undefined → 現在 330",
+  "2027-03-01.report.cash.2026-12|rent|103：基準 330 → 現在 undefined",
+  "2027-03-01.report.cash.2026-12|util|101：基準 undefined → 現在 330"
+ ],
+ "lease_042": [
+  "2026-06-15.report.cash.2026-11|rent|103：基準 500 → 現在 170",
+  "2026-06-15.report.cash.2026-11|util|101：基準 775 → 現在 1105",
+  "2026-12-06.report.cash.2026-11|rent|103：基準 500 → 現在 170",
+  "2026-12-06.report.cash.2026-11|util|101：基準 775 → 現在 1105",
+  "2026-12-10.report.cash.2026-11|rent|103：基準 500 → 現在 170",
+  "2026-12-10.report.cash.2026-11|util|101：基準 775 → 現在 1105",
+  "2027-03-01.report.cash.2026-11|rent|103：基準 500 → 現在 170",
+  "2027-03-01.report.cash.2026-11|util|101：基準 775 → 現在 1105"
+ ],
+ "lease_045": [
+  "2026-06-15.report.cash.2026-11|rent|103：基準 1990 → 現在 1660",
+  "2026-06-15.report.cash.2026-11|util|101：基準 775 → 現在 1105",
+  "2026-12-06.report.cash.2026-11|rent|103：基準 1990 → 現在 1660",
+  "2026-12-06.report.cash.2026-11|util|101：基準 775 → 現在 1105",
+  "2026-12-10.report.cash.2026-11|rent|103：基準 1990 → 現在 1660",
+  "2026-12-10.report.cash.2026-11|util|101：基準 775 → 現在 1105",
+  "2027-03-01.report.cash.2026-11|rent|103：基準 1990 → 現在 1660",
+  "2027-03-01.report.cash.2026-11|util|101：基準 775 → 現在 1105"
+ ],
+ "lease_055": [
+  "2026-06-15.report.cash.2026-12|prepaid|101：基準 -1825 → 現在 0",
+  "2026-06-15.report.cash.2026-12|rent|101：基準 9325 → 現在 7500",
+  "2026-12-06.report.cash.2026-12|prepaid|101：基準 -1825 → 現在 0",
+  "2026-12-06.report.cash.2026-12|rent|101：基準 9325 → 現在 7500",
+  "2026-12-10.report.cash.2026-12|prepaid|101：基準 -1825 → 現在 0",
+  "2026-12-10.report.cash.2026-12|rent|101：基準 9325 → 現在 7500",
+  "2027-03-01.report.cash.2026-12|prepaid|101：基準 -1825 → 現在 0",
+  "2027-03-01.report.cash.2026-12|rent|101：基準 9325 → 現在 7500"
+ ],
+ "lease_068": [
+  "2026-06-15.report.cash.2026-12|rent|103：基準 330 → 現在 undefined",
+  "2026-06-15.report.cash.2026-12|util|101：基準 undefined → 現在 330",
+  "2026-12-06.report.cash.2026-12|rent|103：基準 330 → 現在 undefined",
+  "2026-12-06.report.cash.2026-12|util|101：基準 undefined → 現在 330",
+  "2026-12-10.report.cash.2026-12|rent|103：基準 330 → 現在 undefined",
+  "2026-12-10.report.cash.2026-12|util|101：基準 undefined → 現在 330",
+  "2027-03-01.report.cash.2026-12|rent|103：基準 330 → 現在 undefined",
+  "2027-03-01.report.cash.2026-12|util|101：基準 undefined → 現在 330"
+ ],
+ "lease_069": [
+  "2026-06-15.report.cash.2026-12|rent|103：基準 5000 → 現在 4670",
+  "2026-06-15.report.cash.2026-12|util|101：基準 undefined → 現在 330",
+  "2026-12-06.report.cash.2026-12|rent|103：基準 5000 → 現在 4670",
+  "2026-12-06.report.cash.2026-12|util|101：基準 undefined → 現在 330",
+  "2026-12-10.report.cash.2026-12|rent|103：基準 5000 → 現在 4670",
+  "2026-12-10.report.cash.2026-12|util|101：基準 undefined → 現在 330",
+  "2027-03-01.report.cash.2026-12|rent|103：基準 5000 → 現在 4670",
+  "2027-03-01.report.cash.2026-12|util|101：基準 undefined → 現在 330"
+ ]
+}

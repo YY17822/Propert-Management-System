@@ -37,23 +37,31 @@ const roomOfTenant = t => lastRoomOf(t) || '未指定';
 function rentPeriodsForReport(t){
   return leasesOf(t.id).flatMap(l => rentPeriods(l).map(p => ({ ...p, lease: l })));
 }
-// 現金報表：一般池的錢依日期先後沖銷應收項目，回傳實際收到的房租、水電費、其他收入，以及沒對應到帳款的預收
-//   押金池的錢（收押金、退押金）不算收入；退押金時扣款、抵扣欠款的部分，在退款那天轉成收入
+// 現金報表：照沖帳紀錄，每一筆收款（退款）沖到哪幾筆應收，就在那天算那幾筆的收入（房租、水電費、其他收入）
+//   沒沖到應收的錢算預收；退還多收的錢從預收扣掉（負數）
+//   押金不算收入（沖押金的沖帳不列）；退押金時扣款、抵扣欠款＝用那筆退款沖，在退款那天算收入
+//   每一筆收款（退款）進來的錢（不含押金）：moneyFlows 的 events（3a-4 改成直接看收款、退款）
+//   回傳的每一筆帶 payId：哪一筆收款（退款）（對帳流水帳標房號用）
 function cashIncomeEntries(t){
-  const items = chargesOf(t).filter(i => !i.deposit).map(i => ({ ...i, left: i.amount }));
-  const out = [], room = roomOfTenant(t);
+  const L = ledgerFor(t), item = new Map(L.charges.map((c, k) => [c.id, L.items[k]]));
+  const out = [], room = roomOfTenant(t), date = {}, inflow = {}, used = {}, order = [];
   moneyFlows(t).events.forEach(e => {
-    if(e.amount < 0){ out.push({ date:e.date, kind:'prepaid', amount:e.amount, room: roomAt(t, e.date) || room, sub:t.name, payId:e.id }); return; }   // 退還多收的錢：從預收款扣掉
-    let money_ = e.amount;
-    for(const i of items){
-      if(money_ <= 0) break;
-      if(i.left <= 0) continue;
-      const use = Math.min(i.left, money_); i.left -= use; money_ -= use;
-      out.push({ ...(i.type === '房租' ? { date:e.date, kind:'rent', amount:use, room: (leaseById(i.leaseId) || {}).roomId || room, sub:t.name }
-             : i.type === '押金扣款' || i.type === '違約金' ? { date:e.date, kind:'other', amount:use, room: (leaseById(i.leaseId) || {}).roomId || room, sub:i.type }
-             : { date:e.date, kind:'util', amount:use, room: i.roomId || room, sub:i.type }), payId:e.id });   // payId：哪一筆收款（對帳流水帳標房號用）
-    }
-    if(money_ > 0) out.push({ date:e.date, kind:'prepaid', amount:money_, room: roomAt(t, e.date) || room, sub:t.name, payId:e.id });
+    if(!(e.id in inflow)){ inflow[e.id] = 0; used[e.id] = 0; date[e.id] = e.date; order.push(e.id); }
+    inflow[e.id] += e.amount;
+  });
+  rowsWhere('payments', 'tenantId', t.id).forEach(p => { date[p.id] = date[p.id] || p.date; });
+  rowsWhere('refunds', 'tenantId', t.id).forEach(r => { date[r.id] = date[r.id] || r.date; });
+  L.allocations.forEach(a => {
+    const i = item.get(a.chargeId); if(!i || i.deposit) return;
+    const id = a.paymentId || a.refundId, d = date[id], use = a.amount;
+    used[id] = (used[id] || 0) + use;
+    out.push({ ...(i.type === '房租' ? { date:d, kind:'rent', amount:use, room: (leaseById(i.leaseId) || {}).roomId || room, sub:t.name }
+           : i.type === '押金扣款' || i.type === '違約金' ? { date:d, kind:'other', amount:use, room: (leaseById(i.leaseId) || {}).roomId || room, sub:i.type }
+           : { date:d, kind:'util', amount:use, room: i.roomId || room, sub:i.type }), payId:id });
+  });
+  order.forEach(id => {
+    const left = inflow[id] - (used[id] || 0);
+    if(left) out.push({ date:date[id], kind:'prepaid', amount:left, room: roomAt(t, date[id]) || room, sub:t.name, payId:id });
   });
   return out;
 }

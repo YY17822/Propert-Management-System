@@ -51,7 +51,8 @@ if(process.env.AS_TABLES){
   const files=[...fs.readFileSync(path.join(root,'index.html'),'utf8').matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]).filter(f=>/^js\/(config|core\/|logic\/|storage\/)/.test(f));
   const ctx={console,Date,Math,JSON,localStorage:{getItem:()=>null,setItem(){}},document:{querySelector:()=>null},window:{addEventListener(){}}};
   vm.createContext(ctx); files.forEach(f=>vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),ctx));
-  asTables=j=>{ ctx.__j=j; return vm.runInContext('JSON.stringify(toTables(JSON.parse(__j)))',ctx); };
+  // 第 3 階段起：應收明細、沖帳是程式產生的表（改結構前的版本沒有），不比；帳款數字由畫面（view）比
+  asTables=j=>{ ctx.__j=j; return vm.runInContext('(() => { const tb = toTables(JSON.parse(__j)); delete tb.charges; delete tb.payment_allocations; return JSON.stringify(tb); })()',ctx); };
 }
 // 第 2 階段起刻意改的地方：設定頁的收款帳號改寫到銀行帳戶（data-acct），比對畫面時換回舊名稱
 const sameNames=h=>h.replace(/data-acct="bankName"/g,'data-set="bankName"').replace(/data-acct="accountNo"/g,'data-set="bankAccount"').replace(/data-acct="holder"/g,'data-set="bankHolder"');

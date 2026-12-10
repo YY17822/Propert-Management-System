@@ -109,6 +109,11 @@ function diff(a, b, p = '', out = []){
   return out;
 }
 
+// 刻意改變的地方（每一處都要「路徑、基準值、現在的值」完全一樣才算）：tests/baseline/known.json { 測試資料: [差異文字…] }
+//   3a-3：現金報表改讀沖帳紀錄 → 換房時舊合約的帳先沖、退還多收的錢從沖帳收回，收款歸到房租／水電的金額不同（總額不變）
+//   node tests/baseline.js known   把目前所有的差異記成已知差異（確認過是刻意的改變才執行）
+const KNOWN_FILE = path.join(DIR, 'known.json');
+const KNOWN = fs.existsSync(KNOWN_FILE) ? JSON.parse(fs.readFileSync(KNOWN_FILE, 'utf8')) : {};
 const mode = process.argv[2] || 'check';
 const only = process.argv[3];                       // 只跑名字含這個字的測試資料
 const datasets = [['sample', null]].concat(
@@ -121,9 +126,11 @@ for(const [name, json] of datasets){
   const now = Object.fromEntries(TODAYS.map(d => [d, snapshot(d, json)]));
   n++;
   if(mode === 'save'){ fs.writeFileSync(file, JSON.stringify(now)); continue; }
+  if(mode === 'known'){ const ds = diff(JSON.parse(fs.readFileSync(file, 'utf8')), now); if(ds.length) KNOWN[name] = ds; else delete KNOWN[name]; continue; }
   const base = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const ds = diff(base, now);
+  const ds = diff(base, now).filter(x => !(KNOWN[name] || []).includes(x));
   if(ds.length){ bad += ds.length; console.log(`✘ ${name}：${ds.length} 處不同`); ds.slice(0, 15).forEach(x => console.log('    ' + x)); }
 }
-if(mode === 'save') console.log(`存好 ${n} 份測試資料 × ${TODAYS.length} 個日期的基準`);
+if(mode === 'known'){ fs.writeFileSync(KNOWN_FILE, JSON.stringify(KNOWN, null, 1)); console.log(`記下已知差異：${Object.keys(KNOWN).length} 份測試資料、${Object.values(KNOWN).reduce((a, x) => a + x.length, 0)} 處`); }
+else if(mode === 'save') console.log(`存好 ${n} 份測試資料 × ${TODAYS.length} 個日期的基準`);
 else { console.log(bad ? `\n有 ${bad} 處不同` : `\n✔ ${n} 份測試資料 × ${TODAYS.length} 個日期，全部和基準一樣`); process.exit(bad ? 1 : 0); }

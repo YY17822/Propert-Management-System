@@ -15,9 +15,13 @@ function bankFlows(){
   const cash = new Map();
   const payRoom = p => {
     const t = data.tenants.find(x => x.id === p.tenantId); if(!t) return '';
-    if(!cash.has(t.id)) cash.set(t.id, { e: cashIncomeEntries(t), f: moneyFlows(t) });
-    const { e, f } = cash.get(t.id), rooms = new Set();
-    if(f.depOfPay[p.id]){ const l = leaseById(f.depLeaseOfPay[p.id]); if(l && l.roomId) rooms.add(l.roomId); }
+    if(!cash.has(t.id)) cash.set(t.id, { e: cashIncomeEntries(t), L: ledgerFor(t) });
+    const { e, L } = cash.get(t.id), rooms = new Set();
+    L.allocations.forEach(a => {                       // 沖到押金：那份合約的房間
+      if(a.paymentId !== p.id) return;
+      const i = L.items[L.charges.findIndex(c => c.id === a.chargeId)], l = i && i.deposit && leaseById(i.leaseId);
+      if(l && l.roomId) rooms.add(l.roomId);
+    });
     e.filter(x => x.payId === p.id && x.kind !== 'prepaid').forEach(x => x.room && rooms.add(x.room));
     return rooms.size ? [...rooms].sort().join('、') : roomAt(t, p.date);
   };

@@ -83,7 +83,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   check('橫條說明有 1 筆修改沒存：房客 1 筆', D_.txt('#statusBar').includes('有 1 筆修改還沒存進去：房客 1 筆'), D_.txt('#statusBar .notice-rows dd'));
   check('右上角顯示「⚠ 1 筆沒存」', D_.txt('#saveStatus')==='⚠ 1 筆沒存', D_.txt('#saveStatus'));
   D_.w.eval("openAccount('s2'); $('#p_amount').value='500'; $('#p_deposit').value='0'; click('[data-act=\"addPayment\"]')"); await D_.w.eval('flushSave()'); await sleep(20);
-  check('失敗期間再做的修改也留在待存清單（2 筆）', D_.txt('#saveStatus')==='⚠ 2 筆沒存', D_.txt('#saveStatus'));
+  check('失敗期間再做的修改也留在待存清單（3 筆：房客、收款、收款的沖帳）', D_.txt('#saveStatus')==='⚠ 3 筆沒存', D_.txt('#saveStatus'));
   const ev=new D_.w.Event('beforeunload',{cancelable:true}); D_.w.dispatchEvent(ev);
   check('關閉分頁／重新整理 → 會先確認', ev.defaultPrevented);
   D_.w.__failKey=null;   // 恢復正常，等自動重試（每 5 秒）

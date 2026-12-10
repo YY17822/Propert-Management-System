@@ -41,7 +41,7 @@ function generateCharges(t, items){
    ---------------------------------------------------------
    照目前的算法（chargesOf_、moneyFlows、accountOf）一次產生某位房客的應收和沖帳，
    轉換後每一筆應收「已收多少」跟目前畫面上看到的完全一樣。
-   3a-2 只寫好轉換、用測試確認（tests/ledger.test.js）；3a-3 才在讀檔時執行、計算改讀應收和沖帳。
+   3a-2 寫好轉換、用測試確認（tests/ledger.test.js）；3a-3 起計算改讀它（ledgerFor）、存檔時寫進資料表。
    應收：
      編號＝'c:' + 產生來源（key），之後重新產生時用 key 對回同一筆
      押金的金額＝合約押金（已退還也一樣；退的錢記在退款）
@@ -54,8 +54,10 @@ function generateCharges(t, items){
        → 最後沖掉的總額＝accountOf 的 left，順序也一樣，所以每一筆已收多少都不變
    ========================================================= */
 const chargeRowId = key => 'c:' + key;
-function ledgerOf(t){
-  const items = chargesOf_(t), gen = generateCharges(t, items), f = moneyFlows_(t);
+//   items：原本的計算（chargesOf）的結果；沒給就重新算。回傳的 charges 跟 items 一一對應（第 k 筆對第 k 筆）
+function ledgerOf(t, items){
+  items = items || chargesOf_(t);
+  const gen = generateCharges(t, items), f = moneyFlows(t);
   const charges = gen.map(c => {
     const { key, ...rest } = c, row = { id: chargeRowId(key), genKey: key };
     Object.entries(rest).forEach(([k, v]) => { if(v !== '' && v != null) row[k] = v; });
@@ -103,11 +105,31 @@ function ledgerOf(t){
     }
   });
   made.forEach(x => add(queue[x.pos].id, x.src, x.amt));
-  return { charges, allocations: [...alloc.values()] };
+  return { charges, allocations: [...alloc.values()], items };
+}
+/* ---------------------------------------------------------
+   計算讀應收和沖帳的唯一入口（第 3 階段 3a-3 起）
+   ledgerFor(t) → { charges, allocations, items, paid:{ 應收id: 沖帳合計 } }
+     items：畫面用的應收項目（chargesOf），第 k 筆對應 charges 的第 k 筆
+   3a-3：沖帳還是照目前的算法產生（ledgerOf），存檔時寫進資料表（syncLedger）
+   3a-4：改成讀存起來的應收和沖帳；收款、退款時寫沖帳
+   --------------------------------------------------------- */
+function ledgerFor(t){
+  return cached('ledger|' + t.id, () => {
+    const L = ledgerOf(t, chargesOf(t)), paid = {};
+    L.allocations.forEach(a => { paid[a.chargeId] = (paid[a.chargeId] || 0) + a.amount; });
+    return { ...L, paid };
+  });
+}
+// 存檔前：把全部房客的應收和沖帳放進 data（存檔時跟其他資料表一樣，只寫有變動的幾筆）
+function syncLedger(){
+  if(!data || !Array.isArray(data.tenants)) return;
+  const L = withCalcCache(buildLedger);
+  data.charges = L.charges; data.allocations = L.allocations;
 }
 // 全部房客的應收和沖帳
 function buildLedger(){
   const charges = [], allocations = [];
-  data.tenants.forEach(t => { const x = ledgerOf(t); charges.push(...x.charges); allocations.push(...x.allocations); });
+  data.tenants.forEach(t => { const x = ledgerFor(t); charges.push(...x.charges); allocations.push(...x.allocations); });
   return { charges, allocations };
 }

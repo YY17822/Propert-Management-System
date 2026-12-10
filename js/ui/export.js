@@ -26,7 +26,9 @@ function downloadBlob(blob, name){
 }
 
 // 原始資料表的工作表名稱：資料表的中文名稱（Excel 的工作表名稱最多 31 字，不能有 : \ / ? * [ ]）
-const exportSheetName = t => String(tableLabel(t)).replace(/[:\\/?*\[\]]/g, '／').slice(0, 31);
+// 原始資料表跟整理過的工作表同名（例如「應收明細」）時，後面加「（原始資料）」
+const SUMMARY_SHEETS = ['說明', '帳款總覽', '應收明細', '每月收支（權責）', '每月收支（現金）'];
+const exportSheetName = t => { const n = String(tableLabel(t)).replace(/[:\\/?*\[\]]/g, '／'); return (SUMMARY_SHEETS.includes(n) ? n + '（原始資料）' : n).slice(0, 31); };
 // 欄位的中文名稱：資料表規格的 COL_LABELS 之外，再補幾個
 const EXPORT_COL_LABELS = { id:'編號', legacy:'過渡資料（舊格式）', title:'標題', phone:'電話', note:'備註', method:'方式', type:'子類別',
   item:'項目', vendor:'廠商', pay_cycle:'繳費週期', util_mode:'水電收費方式', elec_rate:'電費單價', water_rate:'水費單價', is_swap:'換表',
@@ -59,7 +61,7 @@ function monthRows(basis){
 function buildExportWorkbook(){
   return withCalcCache(() => {
     const wb = new ExcelJS.Workbook(); wb.creator = '園後街套房管理'; wb.created = new Date();
-    const tables = toTables(data);             // 原始資料：新架構的資料表（跟備份一樣）
+    const tables = dataTables();             // 原始資料：新架構的資料表（跟備份一樣）
     const sheetOrder = SCHEMA_TABLES.filter(t => (tables[t] || []).length || !['charges','payment_allocations','members','audit_log','legacy_docs'].includes(t));
     // 說明
     addSheet(wb, '說明', ['項目', '內容'], [
@@ -158,7 +160,7 @@ const MISSING_EFFECT = { leases:'所有房客都會沒有合約：房租、押�
 function openRestoreConfirm(){
   const { b, name } = pendingRestore, brokenNow = new Set(StoreState.broken.map(x => x.table));
   // 筆數用新架構的資料表列出（舊格式的備份先轉換）
-  const cur = toTables(data), bt = isV2Tables(Object.keys(b.tables)) ? b.tables : toTables(normalizeData(fromTablesV1(JSON.parse(JSON.stringify(b.tables)))));
+  const cur = dataTables(), bt = isV2Tables(Object.keys(b.tables)) ? b.tables : toTables(normalizeData(fromTablesV1(JSON.parse(JSON.stringify(b.tables)))));
   const n = (tb, t) => (tb[t] || []).length;
   const rows = RESTORE_TABLES.filter(t => n(bt, t) || n(cur, t) || brokenNow.has(t)).map(t => {
     const bn = n(bt, t), cn = n(cur, t), bad = brokenNow.has(t);

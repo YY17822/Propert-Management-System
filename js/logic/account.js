@@ -166,17 +166,18 @@ function accountOf_(t){
   const refunds = rowsWhere('refunds', 'tenantId', t.id);
   const refunded = refunds.reduce((a,r)=>a+(Number(r.payout)||0),0);
   const dueTotal = dueItems.reduce((a,i)=>a+i.amount,0), paid = pays.reduce((a,p)=>a+p.amount,0) - refunded;   // 已收＝收款－退款
-  // 押金只用那份合約的押金池沖；其他項目用一般池沖銷：每一筆記下已收多少（covered）
-  //   順序：舊合約先（換房時舊合約的最後一期水電、違約金先沖，舊合約才結得清），同一份合約依應收日先後
-  const flow = moneyFlows(t), order = {};
-  leasesOf(t.id).forEach((l, k) => order[l.id] = k);
-  let left = flow.events.reduce((a,e) => a + e.amount, 0);
-  items.forEach(i => { if(i.deposit) i.covered = Math.max(0, Math.min(i.amount, flow.depHeld[i.leaseId] || 0)); });
-  items.map((i, k) => ({ i, k })).filter(x => !x.i.deposit)
-    .sort((a,b) => ((order[a.i.leaseId] ?? 0) - (order[b.i.leaseId] ?? 0)) || (a.k - b.k))
-    .forEach(({ i }) => { i.covered = Math.max(0, Math.min(i.amount, left)); left -= i.covered; });
+  // 每一筆已收多少（covered）＝沖帳合計（第 3 階段起讀應收和沖帳，見 ledgerFor）
+  //   押金：已退還（或轉到新合約）的那筆不再算「收著」，covered＝0（金額也是 0）
+  //   depHeld：每份合約目前收著的押金
+  const L = ledgerFor(t), depHeld = {};
+  leasesOf(t.id).forEach(l => depHeld[l.id] = 0);
+  items.forEach((i, k) => {
+    const got = L.paid[L.charges[k].id] || 0;
+    i.covered = Math.max(0, Math.min(i.amount, got));
+    if(i.deposit && !i.refunded) depHeld[i.leaseId] = got;
+  });
   return { items, dueItems, upcoming, pays, refunds, refunded, dueTotal, paid, balance: dueTotal - paid,
-           nextDue: upcoming[0] || null, depHeld: flow.depHeld };
+           nextDue: upcoming[0] || null, depHeld };
 }
 
 // 一份合約能不能「完成」：合約結束了、搬出了、交接有抄表、這份合約的帳都收齊、押金處理了

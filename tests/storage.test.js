@@ -62,11 +62,11 @@ const MUTATE=[
   const C=await boot(NEWU); C.w.eval('loadSample()'); await C.w.eval('flushSave()');
   C.w.eval("var OPS=[]; const L=STORAGE_ADAPTERS.local, u=L.upsert.bind(L), r=L.remove.bind(L); L.upsert=(t,x)=>{OPS.push('upsert '+t+' '+x.length+' 筆');return u(t,x)}; L.remove=(t,x)=>{OPS.push('remove '+t+' '+x.length+' 筆');return r(t,x)};");
   C.w.eval("openAccount('s2'); $('#p_amount').value='1000'; $('#p_deposit').value='0'; click('[data-act=\"addPayment\"]')"); await C.w.eval('flushSave()');
-  check('收一筆款 → 只寫入那一筆', C.w.eval('OPS.join()')==='upsert payments 1 筆', C.w.eval('OPS.join("、")'));
+  check('收一筆款 → 只寫入那一筆（＋它的沖帳）', C.w.eval('OPS.join()')==='upsert payments 1 筆,upsert payment_allocations 1 筆', C.w.eval('OPS.join("、")'));
   C.w.eval("OPS.length=0; deletePayment(data.payments.at(-1).id,'s2')"); await C.w.eval('flushSave()');
-  check('刪一筆收款 → 只刪那一筆', C.w.eval('OPS.join()')==='remove payments 1 筆', C.w.eval('OPS.join("、")'));
+  check('刪一筆收款 → 只刪那一筆（＋它的沖帳）', C.w.eval('OPS.join()')==='remove payments 1 筆,remove payment_allocations 1 筆', C.w.eval('OPS.join("、")'));
   C.w.eval("OPS.length=0; currentPage='meter';render(); $('#mv_'+domId('elec','101')).value='3000'; $('#md_'+domId('elec','101')).value='2026-12-06'; click('[data-act=\"addReading\"][data-kind=\"elec\"][data-meter=\"101\"]')"); await C.w.eval('flushSave()');
-  check('抄一次表 → 只寫入那一筆抄表', C.w.eval('OPS.join()')==='upsert meter_readings 1 筆', C.w.eval('OPS.join("、")'));
+  check('抄一次表 → 只寫入那一筆抄表（＋產生的電費應收）', C.w.eval('OPS.join()')==='upsert meter_readings 1 筆,upsert charges 1 筆', C.w.eval('OPS.join("、")'));
   C.w.eval("OPS.length=0; openTenantForm(data.tenants.find(t=>t.id==='s3')); $('#f_phone').value='0900-000-000'; click('[data-act=\"saveTenant\"]')"); await C.w.eval('flushSave()');
   check('改房客電話 → 只寫入那位房客', C.w.eval('OPS.join()')==='upsert tenants 1 筆', C.w.eval('OPS.join("、")'));
   C.w.eval("OPS.length=0; loadSample()"); await C.w.eval('flushSave()');
