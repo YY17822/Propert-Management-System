@@ -135,3 +135,9 @@ storage.test.js 第三個參數（第 1 階段起）：改資料結構前的版�
 git worktree add /tmp/old_bundle d083740 && git worktree add /tmp/base_v0 baseline-v0
 node tests/storage.test.js "$PWD/index.html" /tmp/old_bundle/demo2.html /tmp/base_v0
 ```
+
+## charges.test.js：應收產生器（第 3 階段）
+```
+node tests/charges.test.js
+```
+範例資料＋ 66 個情境 × 4 個日期：每位房客產生的應收，key（產生來源）不重複；種類、應收日、金額、說明跟原本的計算（chargesOf）一樣（押金的金額固定是合約押金）。

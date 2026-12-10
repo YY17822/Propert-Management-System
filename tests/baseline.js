@@ -94,7 +94,8 @@ const SNAPSHOT_CODE = `
 function snapshot(todayStr, datasetJson){
   const ctx = makeContext(todayStr);
   ctx.__dataset = datasetJson || null;
-  return JSON.parse(vm.runInContext(SNAPSHOT_CODE, ctx));
+  // 第 3 階段起應收多了 refundId（押金扣款來自哪筆退款），只是內部標記，不影響金額：比對時不看
+  return JSON.parse(vm.runInContext(SNAPSHOT_CODE, ctx), (k, v) => k === 'refundId' ? undefined : v);
 }
 
 // 比對兩份結果，列出路徑不同的地方

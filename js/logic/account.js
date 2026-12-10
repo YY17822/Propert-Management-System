@@ -80,7 +80,7 @@ function chargesOf_(t){
       desc: (leases.length > 1 ? `【${l.roomId || '—'}】` : '') + (depRefund ? `押金 ${money(dep)}（${depRefund.date} ${Number(depRefund.transfer) ? `轉到 ${(leaseById(depRefund.transferTo) || {}).roomId || '新'} 合約 ${money(depRefund.transfer)}` : '已退還'}／扣抵）` : cancelled ? '押金（取消合約，已收的部分）' : '押金') });
     // 退押金時的扣款（清潔費、損壞賠償…）列成一筆應收
     refunds.filter(r => r.kind === 'deposit' && r.leaseId === l.id && r.deduct > 0)
-      .forEach(r => items.push({ type:'押金扣款', leaseId:l.id, due:r.date, desc:r.deductNote || '清潔、損壞等', amount:r.deduct }));
+      .forEach(r => items.push({ type:'押金扣款', leaseId:l.id, refundId:r.id, due:r.date, desc:r.deductNote || '清潔、損壞等', amount:r.deduct }));
     // 解約的違約金
     if(l.terminatedAt && Number(l.terminateFee) > 0)
       items.push({ type:'違約金', leaseId:l.id, due:l.terminateFeeDate || l.terminatedAt, desc:l.terminateNote || '提前解約', amount:Number(l.terminateFee) });
