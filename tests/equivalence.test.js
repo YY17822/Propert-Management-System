@@ -53,7 +53,7 @@ const STEPS=[
   let diff=0;
   for(let i=0;i<STEPS.length;i++){
     const snap=x=>{ x.log.length=0; let err=''; try{ x.w.eval(STEPS[i]); }catch(e){ err='THROW:'+e.message; }
-      return JSON.stringify({err, log:x.log.slice(), data:x.w.eval('JSON.stringify(data)'), view:x.w.document.getElementById('view').innerHTML, modal:x.w.document.getElementById('modal').className+x.w.document.getElementById('modalBox').innerHTML, tabs:x.w.document.getElementById('tabs').innerHTML, ver:x.w.document.getElementById('version').textContent}); };
+      return JSON.stringify({err, log:x.log.slice(), data:x.w.eval(process.env.IGNORE_V2?'JSON.stringify(data,(k,v)=>k==="v2"?undefined:v)':'JSON.stringify(data)'), view:x.w.document.getElementById('view').innerHTML, modal:x.w.document.getElementById('modal').className+x.w.document.getElementById('modalBox').innerHTML, tabs:x.w.document.getElementById('tabs').innerHTML, ver:x.w.document.getElementById('version').textContent}); };
     const strip=j=>process.env.IGNORE_VER?JSON.stringify({...JSON.parse(j),ver:''}):j;
     const a=strip(snap(A)), b=strip(snap(B));
     if(a!==b){ diff++; const pa=JSON.parse(a), pb=JSON.parse(b); for(const k of Object.keys(pa)) if(!(process.env.IGNORE_VER && k==='ver') && JSON.stringify(pa[k])!==JSON.stringify(pb[k])) console.log(`步驟 ${i} [${k}] 不同：`, STEPS[i].slice(0,60), '\n  舊:', JSON.stringify(pa[k]).slice(0,200), '\n  新:', JSON.stringify(pb[k]).slice(0,200)); }

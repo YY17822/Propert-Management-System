@@ -1,6 +1,6 @@
 // 儲存層測試：重新開啟（存→讀）、舊格式轉換、只存變動的部分
 const {JSDOM,VirtualConsole}=require('jsdom');
-const NEW=process.argv[2], OLD=process.argv[3];
+const NEW=process.argv[2], OLD=process.argv[3], V1=process.argv[4];   // V1：改資料結構前（第 0 階段，標籤 baseline-v0）的版本
 async function boot(file, store={}){
   const errs=[]; const vc=new VirtualConsole(); vc.on('jsdomError',e=>errs.push(String(e.message||e)));
   const dom=await JSDOM.fromURL(file,{runScripts:'dangerously',resources:'usable',virtualConsole:vc,beforeParse(w){
@@ -39,9 +39,10 @@ const MUTATE=[
   const before={data:canon(A.w.eval('data')), scr:screens(A.w)}, store=dump(A.w);
   const B=await boot(NEWU, store);
   const after={data:canon(B.w.eval('data')), scr:screens(B.w)};
-  check('重新開啟：資料相同', before.data===after.data);
+  const firstDiff=(a,b,p='')=>{ if(JSON.stringify(a)===JSON.stringify(b)) return ''; if(!a||!b||typeof a!=='object'||typeof b!=='object') return p+'：'+JSON.stringify(a)+' → '+JSON.stringify(b); for(const k of new Set([...Object.keys(a),...Object.keys(b)])){ const r=firstDiff(a[k],b[k],p+'.'+k); if(r) return r; } return p; };
+  check('重新開啟：資料相同', before.data===after.data, firstDiff(JSON.parse(before.data),JSON.parse(after.data)).slice(0,160));
   check('重新開啟：13 個分頁＋每位房客帳款視窗畫面相同', JSON.stringify(before.scr)===JSON.stringify(after.scr), `(${before.scr.length} 個畫面)`);
-  check('存成資料表（不是整包）', !('suiteDemo2' in store) && JSON.parse(store['suite:_tables']).length>5, Object.keys(store).filter(k=>k.startsWith('suite:')&&k!=='suite:_tables').map(k=>k.slice(6)+'('+JSON.parse(store[k]).length+')').join(' '));
+  check('存成新架構的資料表（不是整包）', !('suiteDemo2' in store) && ['properties','rooms','expenses','meter_readings'].every(t=>JSON.parse(store['suite:_tables']).includes(t)), Object.keys(store).filter(k=>k.startsWith('suite:')&&k!=='suite:_tables').map(k=>k.slice(6)+'('+JSON.parse(store[k]).length+')').join(' '));
   B.w.eval("data.payments.push({id:'reopen1',tenantId:'s1',date:'2026-12-06',amount:123,deposit:0}); save()"); await B.w.eval('flushSave()');
   check('重新開啟後再修改，也存得進去（曾經發生：打開既有資料後存檔卡住）', JSON.parse(dump(B.w)['suite:payments']).some(p=>p.id==='reopen1'));
   check('沒有 JS 錯誤', !A.errs.length && !B.errs.length, A.errs.concat(B.errs).slice(0,2).join('|'));
@@ -63,11 +64,29 @@ const MUTATE=[
   C.w.eval("OPS.length=0; deletePayment(data.payments.at(-1).id,'s2')"); await C.w.eval('flushSave()');
   check('刪一筆收款 → 只刪那一筆', C.w.eval('OPS.join()')==='remove payments 1 筆', C.w.eval('OPS.join("、")'));
   C.w.eval("OPS.length=0; currentPage='meter';render(); $('#mv_'+domId('elec','101')).value='3000'; $('#md_'+domId('elec','101')).value='2026-12-06'; click('[data-act=\"addReading\"][data-kind=\"elec\"][data-meter=\"101\"]')"); await C.w.eval('flushSave()');
-  check('抄一次表 → 只寫入那一筆抄表', C.w.eval('OPS.join()')==='upsert readings 1 筆', C.w.eval('OPS.join("、")'));
+  check('抄一次表 → 只寫入那一筆抄表', C.w.eval('OPS.join()')==='upsert meter_readings 1 筆', C.w.eval('OPS.join("、")'));
   C.w.eval("OPS.length=0; openTenantForm(data.tenants.find(t=>t.id==='s3')); $('#f_phone').value='0900-000-000'; click('[data-act=\"saveTenant\"]')"); await C.w.eval('flushSave()');
   check('改房客電話 → 只寫入那位房客', C.w.eval('OPS.join()')==='upsert tenants 1 筆', C.w.eval('OPS.join("、")'));
   C.w.eval("OPS.length=0; loadSample()"); await C.w.eval('flushSave()');
   console.log('  （載入範例資料 → ' + C.w.eval('OPS.join("、")') + '）');
+  // 3-2. 第 1 階段：改資料結構前（舊格式資料表）存的資料 → 新版打開
+  if(V1){
+    const SV=await serve(path.resolve(V1)), V1U=SV.url('index.html');
+    const V=await boot(V1U); for(const s of MUTATE) V.w.eval(s); await V.w.eval('flushSave()');
+    const vst=dump(V.w);
+    check('舊版存成舊格式資料表（docs、readings、maintenance…）', ['docs','readings','maintenance'].every(t=>JSON.parse(vst['suite:_tables']).includes(t)));
+    const V2=await boot(V1U, vst), N4=await boot(NEWU, vst);
+    check('新版打開舊格式：每位房客的帳款和舊版相同', accs(V2.w)===accs(N4.w));
+    check('新版打開舊格式：報表相同', ['accrual','due','cash'].every(b=>V2.w.eval(`JSON.stringify(reportEntries('${b}').map(e=>[e.date,e.kind,e.amount,e.sub]))`)===N4.w.eval(`JSON.stringify(reportEntries('${b}').map(e=>[e.date,e.kind,e.amount,e.sub]))`)));
+    check('新版打開舊格式：13 個分頁＋帳款視窗畫面和舊版相同', JSON.stringify(screens(V2.w))===JSON.stringify(screens(N4.w)));
+    await new Promise(r=>setTimeout(r,20)); await N4.w.eval('flushSave()'); const nst=dump(N4.w);
+    const empties=['docs','readings','maintenance','opex','bills','bankAdj','recons'].filter(t=>nst['suite:'+t]!==undefined);
+    check('自動轉成新架構存回去：新表都有資料、舊表清空', JSON.parse(nst['suite:expenses']).length>0 && JSON.parse(nst['suite:meter_readings']).length>0 && empties.every(t=>JSON.parse(nst['suite:'+t]).length===0), empties.map(t=>t+'('+JSON.parse(nst['suite:'+t]).length+')').join(' '));
+    const N5=await boot(NEWU, nst);
+    check('轉換後再開一次：正常（不是唯讀）、資料相同', N5.w.eval('StoreState.mode')==='normal' && canon(N5.w.eval('data'))===canon(N4.w.eval('data')) && accs(N5.w)===accs(V2.w), N5.w.eval('StoreState.broken.map(b=>b.table+":"+b.error).join()')+' '+firstDiff(JSON.parse(canon(N4.w.eval('data'))),JSON.parse(canon(N5.w.eval('data')))).slice(0,160));
+    check('轉換沒有 JS 錯誤', !N4.errs.length && !N5.errs.length, N4.errs.concat(N5.errs).slice(0,2).join('|'));
+    SV.close();
+  }
   // 4. 上傳檔案走 Files
   C.w.eval("var FOPS=[]; STORAGE_ADAPTERS.local.files={put:async(i,b)=>FOPS.push('put '+i),get:async i=>{FOPS.push('get '+i);return null},del:async i=>FOPS.push('del '+i)}");
   await C.w.eval("(async()=>{ await Files.put('f1','x'); await Files.get('f1'); await Files.del('f1'); })()");

@@ -19,7 +19,7 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   console.log('\n【JSON】');
   w.eval("click('[data-act=\"exportJson\"]')");
   const jb=JSON.parse(await readBlob(downloads[0],'readAsText'));
-  check('下載一個 JSON：附版本號、匯出時間、每一張資料表', jb.version===w.eval('APP_VERSION') && !!jb.exportedAt && jb.tables.payments.length===w.eval('data.payments.length') && jb.tables.readings.length>0, Object.keys(jb.tables).length+' 張表');
+  check('下載一個 JSON：附版本號、匯出時間、每一張資料表', jb.version===w.eval('APP_VERSION') && !!jb.exportedAt && jb.tables.payments.length===w.eval('data.payments.length') && jb.tables.meter_readings.length>0, Object.keys(jb.tables).length+' 張表');
   check('下載後提示怎麼保存', alerts.some(a=>a.includes('雲端硬碟')));
 
   console.log('\n【Excel】');
@@ -54,11 +54,11 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   alerts.length=0; await restoreFrom(JSON.stringify({app:'園後街套房管理',tables:{payments:[{id:'x',tenantId:'s1',date:'2026-01-01',amount:'abc'}]}}));
   check('內容不合理（金額不是數字）→ 擋下，說明哪一筆', alerts.some(a=>a.includes('收款') && a.includes('不是數字')), alerts[0]);
   const badCopy=fn=>{ const b=JSON.parse(jsonText); fn(b.tables); return JSON.stringify(b); };
-  alerts.length=0; await restoreFrom(badCopy(t=>{ t.payments[0].date='2026/12/01'; }));
-  check('日期寫成 2026/12/01 → 擋下，說明哪一筆、要什麼格式', alerts.some(a=>a.includes('收款') && a.includes('日期格式不對：「2026/12/01」，要像 2026-12-01')), alerts[0]);
-  alerts.length=0; await restoreFrom(badCopy(t=>{ t.leases[0].endDate='2027-02-30'; }));
+  alerts.length=0; await restoreFrom(badCopy(t=>{ t.payments[0].pay_date='2026/12/01'; }));
+  check('日期寫成 2026/12/01 → 擋下，說明哪一筆、要什麼格式', alerts.some(a=>a.includes('收款') && a.includes('收款日格式不對：「2026/12/01」，要像 2026-12-01')), alerts[0]);
+  alerts.length=0; await restoreFrom(badCopy(t=>{ t.leases[0].end_date='2027-02-30'; }));
   check('不存在的日子（2027-02-30）→ 擋下', alerts.some(a=>a.includes('到期日格式不對：「2027-02-30」')), alerts[0]);
-  alerts.length=0; await restoreFrom(badCopy(t=>{ t.leases[0].rateChanges=[{id:'c1',kind:'rent',from:'2027/1/1',rate:8000}]; }));
+  alerts.length=0; await restoreFrom(badCopy(t=>{ t.lease_rate_changes[0].effective_from='2027/1/1'; }));
   check('合約裡調價的日期也檢查', alerts.some(a=>a.includes('調價生效日格式不對')), alerts[0]);
   check('擋下時資料沒有被改', !w.document.querySelector('#modalBox [data-act="doRestore"]') || w.document.querySelector('#modal').classList.contains('hidden'));
   alerts.length=0; await restoreFrom(jsonText,'套房管理備份_測試.json');
@@ -88,6 +88,13 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
     x.eval("click('[data-act=\"doRestore\"]')"); for(let i=0;i<60 && !x.__al.some(a=>a.includes('還原')||a.includes('讀不進來')); i++) await new Promise(r=>setTimeout(r,50)); };
   const tx=(x,sel)=>{ const e=x.document.querySelector(sel); return e?e.textContent.replace(/\s+/g,' '):''; };
 
+  console.log('\n【舊格式（改資料結構前）的備份】');
+  const v1Tables=JSON.parse(w.eval('JSON.stringify(toTablesV1(fromTables(JSON.parse(\''+backupTables.replace(/\\/g,'\\\\').replace(/'/g,"\\'")+'\'))))'));
+  alerts.length=0; w.eval("data.tenants.push({id:'YY',name:'多的'}); save()"); await w.eval('flushSave()');
+  w.confirm=()=>true; await restoreFrom(JSON.stringify({app:'園後街套房管理',version:88,tables:v1Tables}),'舊版備份.json');
+  w.eval("click('[data-act=\"doRestore\"]')"); for(let i=0;i<50 && !alerts.some(a=>a.includes('已從')); i++) await new Promise(r=>setTimeout(r,50));
+  check('舊格式的備份也能還原，轉成新架構後和原本一樣', alerts.some(a=>a.includes('已從「舊版備份.json」還原')) && JSON.stringify(w.eval('toTables(data)'))===backupTables, alerts.slice(-1)[0]);
+
   console.log('\n【唯讀時從備份還原】');
   let r1=await bootWith({...store, 'suite:payments':'{壞掉了'});
   check('收款壞掉 → 唯讀', r1.eval('StoreState.mode')==='readonly');
@@ -101,9 +108,9 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   const r1b=await bootWith(storeOf(r1));
   check('重新開啟：正常（不是唯讀），資料和備份一樣', r1b.eval('StoreState.mode')==='normal' && JSON.stringify(r1b.eval('toTables(data)'))===backupTables);
 
-  const badPays=JSON.parse(store['suite:payments']); badPays[0].date='2026/12/01';
+  const badPays=JSON.parse(store['suite:payments']); badPays[0].pay_date='2026/12/01';
   const r0=await bootWith({...store, 'suite:payments':JSON.stringify(badPays)});
-  check('開啟時讀到格式不對的日期 → 唯讀，說明哪一筆', r0.eval('StoreState.mode')==='readonly' && tx(r0,'#modalBox').includes('日期格式不對：「2026/12/01」'), tx(r0,'#modalBox').match(/收款：[^<]{0,60}/)?.[0]);
+  check('開啟時讀到格式不對的日期 → 唯讀，說明哪一筆', r0.eval('StoreState.mode')==='readonly' && tx(r0,'#modalBox').includes('收款日格式不對：「2026/12/01」'), tx(r0,'#modalBox').match(/收款：[^<]{0,60}/)?.[0]);
 
   console.log('\n【拿唯讀時下載的（不完整的）備份還原】');
   const r2=await bootWith({...store, 'suite:leases':'xx'});

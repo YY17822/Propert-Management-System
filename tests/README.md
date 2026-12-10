@@ -15,6 +15,8 @@ git worktree add ../舊版 <舊的 commit>        # 或把舊版資料夾另外�
 node tests/equivalence.test.js ../舊版/index.html index.html
 ```
 結果應為「不同 0 步｜JS 錯誤 舊 0、新 0」。（版本號不同時，最後的 ver 欄位會不同，屬正常）
+跟改資料結構前的版本比（第 1 階段起）：`IGNORE_V2=1 IGNORE_VER=1 node tests/equivalence.test.js /tmp/base_v0/index.html index.html`
+（data.v2 是新架構才有的表：物件、房間、銀行帳戶…，舊版沒有，不比）
 
 ## storage.test.js：儲存層
 ```
@@ -119,4 +121,17 @@ node tests/baseline.js check lease_012  # 只跑某一份測試資料
 ```
 git worktree add ../基準版 baseline-v0
 BASELINE_CODE=../基準版 node tests/baseline.js save
+```
+
+## model.test.js：新舊格式互轉（第 1 階段）
+```
+node tests/model.test.js
+```
+範例資料＋ 66 個情境資料：舊格式 → 新架構資料表，每一筆都符合資料表規格（js/core/schema.js：型別、必填、選項、外鍵）；
+再轉回舊格式跟原本完全一樣（不掉資料）；再轉一次跟第一次一樣。最後列出 legacy 裡還剩哪些欄位（還沒搬到正式欄位的）。
+
+storage.test.js 第三個參數（第 1 階段起）：改資料結構前的版本，測「舊格式資料表 → 新版打開會自動轉換」
+```
+git worktree add /tmp/old_bundle d083740 && git worktree add /tmp/base_v0 baseline-v0
+node tests/storage.test.js "$PWD/index.html" /tmp/old_bundle/demo2.html /tmp/base_v0
 ```

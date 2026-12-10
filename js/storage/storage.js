@@ -32,7 +32,7 @@ const TABLE_LABELS = {
   recons:'對帳紀錄', notes:'備忘錄', contracts:'合約書', misc:'雜項檔案', meters:'電表／水表', readings:'抄表',
   docs:'設定（收款帳號、銀行期初、提醒、已讀紀錄等）', _tables:'資料表清單', _legacy:'舊格式資料（整包）'
 };
-const tableLabel = t => TABLE_LABELS[t] || t;
+const tableLabel = t => (typeof SCHEMA !== 'undefined' && SCHEMA[t] && SCHEMA[t].label) || TABLE_LABELS[t] || t;
 
 // ---------- 記憶體裡的 data ⇄ 資料表 ----------
 // 一般資料表：data 裡的陣列，每一筆有 id
@@ -43,7 +43,7 @@ const ARRAY_TABLES = ['tenants','leases','stays','payments','refunds','equipment
 const METER_STORES = { elec:'meters', water:'waterMeters' };
 // 其他（settings、bank、msgRead、reconCleared、payDepositV …）：存在 docs 表，一個名字一筆 { id:名字, value }
 
-function toTables(d){
+function toTablesV1(d){   // 舊格式（第 1 階段以前）的資料表：轉換舊資料用
   const tb = { meters: [], readings: [], docs: [] };
   ARRAY_TABLES.forEach(t => { tb[t] = (d[t] || []).slice(); });
   Object.entries(METER_STORES).forEach(([kind, store]) => {
@@ -61,7 +61,7 @@ function toTables(d){
   });
   return tb;
 }
-function fromTables(tb){
+function fromTablesV1(tb){   // 舊格式（第 1 階段以前）的資料表 → data：轉換舊資料用
   const d = {};
   ARRAY_TABLES.forEach(t => { if(tb[t]) d[t] = tb[t]; });
   const meters = { elec: {}, water: {} }, byId = {};
@@ -122,7 +122,8 @@ function isDateStr(v){
   const [y, m, d] = v.split('-').map(Number), dt = new Date(y, m - 1, d);
   return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
 }
-function validateTable(name, rows){
+// 舊格式（第 1 階段以前）資料表的檢查：讀舊格式的資料、舊版本的備份時用
+function validateTableV1(name, rows){
   if(!Array.isArray(rows)) return '內容不是資料列表';
   const rule = TABLE_RULES[name] || {}, seen = new Set();
   for(let i = 0; i < rows.length; i++){
@@ -176,16 +177,26 @@ async function load(){
     let names = null;
     try{ await storeAdapter.init(); names = await storeAdapter.listTables(); }
     catch(e){ fail(e.table || '_tables', e, e.raw); }
+    const v2 = isV2Tables(names || []);
     for(const t of names || []){
       try{
         const rows = await storeAdapter.loadTable(t);
-        const problem = validateTable(t, rows);
+        if(v2 && !SCHEMA[t]){                              // 新格式：轉換前留下的舊表（應該是空的）不用讀
+          if(Array.isArray(rows) && !rows.length) continue;
+          throw new Error('不認得的資料表（裡面還有資料）');
+        }
+        const problem = v2 ? validateRows(t, rows).slice(0, 3).join('；') : validateTableV1(t, rows);
         if(problem) throw new Error(problem);
         StoreState.loadedTables[t] = rows;
       }catch(e){
         let raw = null; try{ raw = await storeAdapter.rawTable(t); }catch(e2){}
         fail(t, e, raw);
       }
+    }
+    // 新格式：外鍵（指向別張表的編號）也要對得上；對不上的表當成損毀（唯讀），不要讓計算拿到斷掉的資料
+    if(v2) for(const [t, rows] of Object.entries(StoreState.loadedTables)){
+      const fk = validateRows(t, rows, StoreState.loadedTables).filter(x => x.includes('指向不存在'));
+      if(fk.length){ delete StoreState.loadedTables[t]; fail(t, new Error(fk.slice(0, 3).join('；')), JSON.stringify(rows)); }
     }
     if(storeAdapter.onExternalChange) storeAdapter.onExternalChange(() => {
       if(StoreState.mode !== 'normal') return;
@@ -198,18 +209,22 @@ async function load(){
   notifyStore();
   const empty = !Object.values(tb).some(rows => rows.length);
   if(empty && !StoreState.broken.length) return emptyData();
-  const d = fromTables(JSON.parse(JSON.stringify(tb)));   // 複製一份：畫面改 data 不會動到讀進來的原樣（備份用）
+  const d = tablesToData(JSON.parse(JSON.stringify(tb)));   // 複製一份：畫面改 data 不會動到讀進來的原樣（備份用）
+  // 舊格式的資料：轉成新架構後馬上存一次（confirmed 是舊格式的內容，存檔時會寫入新表、清空舊表）
+  if(!isV2Tables(Object.keys(tb)) && canWrite()) setTimeout(() => { if(data) save(); }, 0);
   return normalizeData(guardMissingTables(d, StoreState.broken.map(b => b.table)));
 }
+// 資料表 → data：新格式（第 1 階段起）或舊格式都可以
+const tablesToData = tb => isV2Tables(Object.keys(tb)) ? fromTables(tb) : fromTablesV1(tb);
 
 // ---------- 存檔：待存清單＋自動重試 ----------
 //   永遠拿「目前的 data」跟「確定已存進去的內容」比對 → 失敗的修改會一直留在待存清單，存成功才算數
 const SAVE_RETRY_MS = 5000;
 let flushPromise = null, flushing = false, flushAgain = false, retryTimer = null, forceNext = false;
 
-function pendingOps(){
+function pendingOps(tbIn){
   if(!data) return { ops: [], count: 0, byTable: {} };
-  const tb = toTables(data), ops = [], byTable = {};
+  const tb = tbIn || toTables(data), ops = [], byTable = {};
   let count = 0;
   const names = new Set([...Object.keys(tb), ...Object.keys(confirmed)]);
   names.forEach(t => {
@@ -247,7 +262,10 @@ function flushSave(start){
     try{
       do{
         flushAgain = false;
-        const { ops } = pendingOps();                        // 這一輪要存的（先算好，存的時候 data 再變也不影響）
+        const tb = toTables(data);
+        const problems = validateAll(tb);                    // 存檔前依資料表規格檢查：不符合的不存（程式有錯才會發生）
+        if(problems.length){ const e = new Error('資料不符合資料表規格，這次沒有存檔：' + problems.slice(0, 3).join('；')); e.schema = problems; throw e; }
+        const { ops } = pendingOps(tb);                      // 這一輪要存的（先算好，存的時候 data 再變也不影響）
         const opts = { force: forceNext };
         for(const o of ops.filter(o => o.op === 'remove')){
           await storeAdapter.remove(o.t, o.ids, opts);
@@ -266,6 +284,8 @@ function flushSave(start){
       console.error(e);
       if(e && e.conflict){
         StoreState.conflict = { table: e.conflict.table, label: tableLabel(e.conflict.table), ids: e.conflict.ids || [], error: errText(e) };
+      }else if(e && e.schema){
+        StoreState.saveError = e;                            // 規格不符：重試也一樣，不自動重試
       }else{
         StoreState.saveError = e;
         retryTimer = setTimeout(() => { if(canWrite() && !StoreState.conflict) flushSave(true); }, SAVE_RETRY_MS);   // 每隔幾秒自動重試

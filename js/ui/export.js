@@ -69,7 +69,7 @@ function monthRows(basis){
 function buildExportWorkbook(){
   return withCalcCache(() => {
     const wb = new ExcelJS.Workbook(); wb.creator = '園後街套房管理'; wb.created = new Date();
-    const tables = toTables(data);
+    const tables = toTablesV1(data);           // Excel 的原始資料：暫時照舊格式（第 5 階段改成新架構）
     const sheetOrder = ['tenants','leases','stays','payments','refunds','meters','readings','bills','opex','maintenance','equipment',
                         'bankAdj','recons','notes','contracts','misc','maintTemplates','opexTemplates','docs'];
     // 說明
@@ -143,7 +143,12 @@ function checkBackup(b){
   if(!b || typeof b !== 'object' || !b.tables || typeof b.tables !== 'object' || Array.isArray(b.tables))
     return '找不到資料表，可能不是這個程式「匯出備份（JSON）」的檔案';
   if(b.app && b.app !== '園後街套房管理') return `這是「${b.app}」的備份`;
-  for(const [t, rows] of Object.entries(b.tables)){ const p = validateTable(t, rows); if(p) return `${tableLabel(t)}：${p}`; }
+  if(isV2Tables(Object.keys(b.tables))){
+    for(const [t, rows] of Object.entries(b.tables)){
+      if(!SCHEMA[t]){ if(Array.isArray(rows) && !rows.length) continue; return `不認得的資料表：${t}`; }
+      const p = validateRows(t, rows, b.tables); if(p.length) return `${tableLabel(t)}：${p.slice(0, 3).join('；')}`;
+    }
+  }else for(const [t, rows] of Object.entries(b.tables)){ const p = validateTableV1(t, rows); if(p) return `${tableLabel(t)}：${p}`; }
   if(!Object.values(b.tables).some(rows => Array.isArray(rows) && rows.length)) return '備份裡沒有任何資料';
   return '';
 }
@@ -163,10 +168,12 @@ async function readRestoreFile(file){
 const MISSING_EFFECT = { leases:'所有房客都會沒有合約：房租、押金都不會計算', stays:'所有房客都會沒有入住紀錄：水電費不會計算',
                          payments:'收款紀錄全部不見：每個人都會變成全部未收', readings:'抄表紀錄全部不見：水電費不會計算' };
 function openRestoreConfirm(){
-  const { b, name } = pendingRestore, cur = toTables(data), brokenNow = new Set(StoreState.broken.map(x => x.table));
+  const { b, name } = pendingRestore, brokenNow = new Set(StoreState.broken.map(x => x.table));
+  // 筆數用舊格式的分類列出（使用者熟悉的：維護整修、管銷、帳單分開）
+  const cur = toTablesV1(data), bt = isV2Tables(Object.keys(b.tables)) ? toTablesV1(fromTables(JSON.parse(JSON.stringify(b.tables)))) : b.tables;
   const n = (tb, t) => (tb[t] || []).length;
-  const rows = RESTORE_TABLES.filter(t => n(b.tables, t) || n(cur, t) || brokenNow.has(t)).map(t => {
-    const bn = n(b.tables, t), cn = n(cur, t), bad = brokenNow.has(t);
+  const rows = RESTORE_TABLES.filter(t => n(bt, t) || n(cur, t) || brokenNow.has(t)).map(t => {
+    const bn = n(bt, t), cn = n(cur, t), bad = brokenNow.has(t);
     return `<tr><td>${esc(EXPORT_SHEET_NAMES[t] || tableLabel(t))}</td><td class="num">${bn}</td><td class="num">${bad ? '<span class="warn">讀不進來</span>' : cn}</td>
       <td class="small ${!bad && bn < cn ? 'warn' : 'muted'}">${bad || bn === cn ? '' : bn < cn ? `少 ${cn - bn} 筆` : `多 ${bn - cn} 筆`}</td></tr>`; }).join('');
   const when = b.exportedAt ? new Date(b.exportedAt).toLocaleString() : '（沒有記錄）';
@@ -196,12 +203,12 @@ async function doRestore(){
   const { b, name } = pendingRestore, missing = missingTablesOf(b);
   if(!confirm('最後確認：目前的資料會整個被備份的內容取代' + (missing.length ? `（這份備份缺了${missing.map(tableLabel).join('、')}，還原後會是空的）` : '') + '，確定還原？')) return;
   // 跟開啟程式時一樣：缺的表不要用舊資料轉換重建；舊版本的備份照常做舊資料轉換
-  const d = normalizeData(guardMissingTables(fromTables(JSON.parse(JSON.stringify(b.tables))), missing));
-  const tb = toTables(d);
-  for(const [t, rows] of Object.entries(tb)){   // 寫進去之前再檢查一次：存了會被判定損毀的，就不要存（避免把自己鎖進唯讀）
-    const p = validateTable(t, rows);
-    if(p){ alert(`這份備份轉換後的資料不正確，沒有還原（目前的資料沒有被修改）：\n\n${tableLabel(t)}：${p}`); return; }
-  }
+  let d = normalizeData(guardMissingTables(tablesToData(JSON.parse(JSON.stringify(b.tables))), missing));
+  let tb = toTables(d);
+  // 不完整的備份：缺了的表是空的，其他表指向它的編號清掉（必填的整筆拿掉），不然存了會被判定損毀
+  if(missing.length){ tb = dropDangling(tb); d = normalizeData(fromTables(JSON.parse(JSON.stringify(tb)))); tb = toTables(d); }
+  const problems = validateAll(tb);              // 寫進去之前再檢查一次：存了會被判定損毀的，就不要存（避免把自己鎖進唯讀）
+  if(problems.length){ alert(`這份備份轉換後的資料不正確，沒有還原（目前的資料沒有被修改）：\n\n${problems.slice(0, 3).join('\n')}`); return; }
   pendingRestore = null;
   data = d;
   closeModal(); currentPage = 'settings';

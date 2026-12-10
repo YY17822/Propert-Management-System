@@ -19,7 +19,7 @@ const DS_DIR = path.join(DIR, 'datasets');
 function scriptsFromIndex(){
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const all = [...html.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]);
-  return all.filter(f => /^js\/(config|core\/|logic\/|sample)/.test(f));
+  return all.filter(f => /^js\/(config|core\/|logic\/|storage\/|sample)/.test(f));
 }
 
 function makeContext(todayStr){
@@ -52,8 +52,10 @@ function makeContext(todayStr){
 const SNAPSHOT_CODE = `
 (() => {
   const raw = __dataset ? JSON.parse(__dataset) : null;
-  if(raw) data = typeof prepareData === 'function' ? prepareData(raw) : raw;
+  if(raw) data = raw;
   else { data = migrateLeases(migratePayDeposit(migrateStays(buildSample()))); data.recons = []; }
+  // 第 1 階段起：資料先「存成新架構資料表、再讀回來」，跟程式實際開啟時一樣
+  if(typeof fromTables === 'function' && typeof SCHEMA !== 'undefined') data = normalizeData(fromTables(JSON.parse(JSON.stringify(toTables(data)))));
   const r2 = n => Math.round(n * 100) / 100;
   const item = i => ({ type: i.type, lease: i.leaseId || '', due: i.due, amount: r2(i.amount), covered: r2(i.covered || 0),
                        desc: i.desc || '', reading: i.reading ? { date: i.reading.date, usage: i.reading.usage } : null });
