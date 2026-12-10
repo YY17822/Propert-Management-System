@@ -54,6 +54,7 @@ const KNOWN_STEPS = process.env.AS_TABLES ? { 51: ['log'], 67: ['log', 'modal'],
 // 3a-4c 起提醒已讀改記在每筆應收的「上次提醒時間」（舊版：催繳內容有任何變化就重新算未讀）：
 //   跟改結構前的版本比時，未讀的紅點、分頁上的提醒數不比（規則由 lease.test.js【46】測）；
 //   例：改 201 電表初始度數（步驟 66）、王小明搬出（步驟 39）後，舊版又變未讀，新版那幾筆都提醒過了
+// 3c 起對帳頁重新設計（依帳戶、不再逐筆打勾、對帳補差額）：跟改結構前比時，對帳頁改比帳上餘額和金流（日期、金額、來源）
 const noPayBtn=h=>h.replace(/<div><button class="btn sm" data-act="openExpPay" data-id="[^"]*">付款<\/button><\/div>/g,'');   // 3b 起支出列表未付的多一個「付款」按鈕
 const noUnread=h=>process.env.AS_TABLES ? noPayBtn(h).replace(/<button class="msg-btn"[^>]*>💬(<span class="msg-dot[^"]*">\d+<\/span>)?<\/button>/g,'<button class="msg-btn">💬</button>').replace(/<span class="tab-badge">\d+<\/span>/g,'') : h;
 // AS_TABLES=1（第 2 階段起）：兩邊的 data 都用「新版的轉換程式」轉成新架構資料表再比
@@ -70,7 +71,10 @@ if(process.env.AS_TABLES){
     tb.payments.forEach(p => { if(p.legacy){ delete p.legacy.deposit; if(!Object.keys(p.legacy).length) delete p.legacy; } });
     tb.legacy_docs = tb.legacy_docs.filter(r => r.id !== 'ledgerV' && r.id !== 'msgRead' && r.id !== 'expPayV');
     delete tb.expense_payments; delete tb.expense_allocations;                      // 3b 起支出的已付金額在付款表（已付由畫面的已付欄、報表比）
-    tb.expenses.forEach(x => { if(x.legacy){ delete x.legacy.paid; if(!Object.keys(x.legacy).length) delete x.legacy; } });
+    Object.values(tb).forEach(rows => rows.forEach(r => { delete r.cleared; }));       // 3c 起不再逐筆打勾
+    ['bank_adjustments', 'reconciliations'].forEach(t => tb[t].forEach(r => {             // 3c 起記帳戶（舊版沒記 → 收款帳戶）
+      if(r.legacy && r.legacy.$absent){ r.legacy.$absent = r.legacy.$absent.filter(k => k !== 'bankAccountId'); if(!r.legacy.$absent.length) delete r.legacy.$absent; if(!Object.keys(r.legacy).length) delete r.legacy; } }));
+    tb.expenses.forEach(x => { delete x.paid; if(x.legacy){ delete x.legacy.paid; if(!Object.keys(x.legacy).length) delete x.legacy; } });
     return JSON.stringify(tb); })()`,ctx); };   // ledgerV：應收、沖帳轉過的標記；msgRead：3a-4c 起改記在應收的提醒時間
 }
 // 第 2 階段起刻意改的地方：設定頁的收款帳號改寫到銀行帳戶（data-acct），比對畫面時換回舊名稱
@@ -91,7 +95,7 @@ const textDiff=(a,b)=>{ let i=0; while(i<a.length && a[i]===b[i]) i++; return '�
   let diff=0;
   for(let i=0;i<STEPS.length;i++){
     const snap=x=>{ x.log.length=0; let err=''; try{ x.w.eval(STEPS[i]); }catch(e){ err='THROW:'+e.message; }
-      return JSON.stringify({err, log:x.log.slice(), data:asTables(x.w.eval('JSON.stringify(data)')), view:noUnread(sameNames(x.w.document.getElementById('view').innerHTML)), modal:x.w.document.getElementById('modal').className+sameModal(x.w.document.getElementById('modalBox').innerHTML), tabs:noUnread(x.w.document.getElementById('tabs').innerHTML), ver:x.w.document.getElementById('version').textContent}); };
+      return JSON.stringify({err, log:x.log.slice(), data:asTables(x.w.eval('JSON.stringify(data)')), view:(process.env.AS_TABLES && x.w.eval('currentPage')==='recon') ? x.w.eval('JSON.stringify({ bal: bookBalance(today()), flows: bankFlows().map(f=>[f.date,f.amt,f.src]) })') : noUnread(sameNames(x.w.document.getElementById('view').innerHTML)), modal:x.w.document.getElementById('modal').className+sameModal(x.w.document.getElementById('modalBox').innerHTML), tabs:noUnread(x.w.document.getElementById('tabs').innerHTML), ver:x.w.document.getElementById('version').textContent}); };
     const strip=j=>process.env.IGNORE_VER?JSON.stringify({...JSON.parse(j),ver:''}):j;
     const known=j=>{ if(!KNOWN_STEPS[i]) return j; const o=JSON.parse(j); KNOWN_STEPS[i].forEach(k=>{ o[k]='（已知差異，不比）'; }); return JSON.stringify(o); };
     const a=known(strip(snap(A))), b=known(strip(snap(B)));

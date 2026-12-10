@@ -24,7 +24,9 @@ const screens=w=>{ const out=[]; for(const p of PAGES){ w.eval(`currentPage='${p
 //   3a-4c 起收款表單（勾選沖帳）、收款紀錄（顯示沖了哪幾筆）是刻意改的畫面，跟舊版不比
 //   3b 起支出列表未付的那幾筆多一個「付款」按鈕，也不比
 const noPayBtn=h=>h.replace(/<div><button class="btn sm" data-act="openExpPay" data-id="[^"]*">付款<\/button><\/div>/g,'');
-const screensCore=w=>{ const out=[]; for(const p of PAGES){ w.eval(`currentPage='${p}';render()`); out.push(noPayBtn(sameNames(w.document.getElementById('view').innerHTML))); }
+//   3c 起對帳頁重新設計（依帳戶、不再逐筆打勾、對帳補差額）：對帳頁改比帳上餘額和每一筆金流（日期、金額、來源）
+const reconCore=w=>JSON.stringify({ bal: w.eval('bookBalance(today())'), flows: JSON.parse(w.eval('JSON.stringify(bankFlows().map(f=>[f.date,f.amt,f.src]))')) });
+const screensCore=w=>{ const out=[]; for(const p of PAGES){ w.eval(`currentPage='${p}';render()`); out.push(p==='recon' ? reconCore(w) : noPayBtn(sameNames(w.document.getElementById('view').innerHTML))); }
   for(const id of w.eval("data.tenants.map(t=>t.id)")){ w.eval(`openAccount('${id}')`); const q=s=>{ const e=w.document.querySelector('#modalBox '+s); return e?e.innerHTML:''; }; out.push(q('.sum-row')+q('table.items')); } return out; };
 const MUTATE=[
  "loadSample()",

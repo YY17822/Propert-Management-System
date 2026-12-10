@@ -85,12 +85,15 @@ const ACTIONS = {
   rptRange:     el => { [rptFrom, rptTo] = presetRange(el.dataset.v); render(); },
   rptBasis:     el => { rptBasis = el.dataset.v; render(); },
   newAdj:       () => openAdjForm(),
+  reconAdj:     () => { const d = Math.round((Number(reconBankInput) - bookBalance(reconDate, reconAccount || defaultAccountId())) * 100) / 100;
+                        openAdjForm({ date: reconDate, amount: d, item: '' }, true); },
   editAdj:      el => openAdjForm(data.bankAdj.find(a => a.id === el.dataset.id)),
   saveAdj:      el => saveAdj(el.dataset.id),
   deleteAdj:    el => deleteAdj(el.dataset.id),
   adjPreset:    el => { $('#a_item').value = el.dataset.v; $('#a_dir').value = el.dataset.dir; $('#a_amount').focus(); },
-  saveRecon:    () => saveRecon(),
-  deleteRecon:  el => { if(!confirm('確定刪除這筆對帳紀錄？')) return; data.recons = data.recons.filter(r => r.id !== el.dataset.id); save(); render(); },
+  saveRecon:    () => saveRecon(false),
+  saveReconSettle: () => saveRecon(true),
+  deleteRecon:  el => confirmDeleteRecon(el.dataset.id),
   ledgerReset:  () => { ledgerFrom = ''; ledgerTo = ''; render(); },
   billRange:    el => { [billFrom, billTo] = presetRange(el.dataset.v); render(); },
   billTypePick: el => { billType = billType === el.dataset.v ? 'all' : el.dataset.v; render(); },
@@ -216,16 +219,14 @@ document.addEventListener('change', e => {
   if(el.id === 'r_lease'){ pickRefundLease(); return; }
   if(el.id === 'sg_startDate' || el.id === 'sg_endDate'){ updateSignRooms(); return; }
   if(el.id === 'billFrom'){ billFrom = el.value; render(); return; }
-  if(el.dataset.bank){ const a = receivingAccount(), k = el.dataset.bank;   // 對帳：起始日、期初餘額 → 收款帳戶
+  if(el.dataset.bank){ const a = bankAccountById(reconAccount || defaultAccountId()), k = el.dataset.bank;   // 對帳：起始日、期初餘額 → 目前對帳的帳戶
     if(k === 'openingBalance') a.openingBalance = Number(el.value)||0; else a.openingDate = el.value; save(); render(); return; }
   if(el.dataset.acct){ receivingAccount()[el.dataset.acct] = el.value; save(); render(); return; }   // 設定：收款帳號 → 收款帳戶
   if(el.id === 'reconDate'){ reconDate = el.value || today(); render(); return; }
   if(el.id === 'reconBank'){ reconBankInput = el.value; render(); return; }
   if(el.id === 'ledgerFrom'){ ledgerFrom = el.value; render(); return; }
   if(el.id === 'ledgerTo'){ ledgerTo = el.value; render(); return; }
-  if(el.id === 'ledgerOnlyOpen'){ ledgerOnlyOpen = el.checked; render(); return; }
-  if(el.dataset.clear){ const set = new Set(data.reconCleared || []); el.checked ? set.add(el.dataset.clear) : set.delete(el.dataset.clear);
-    data.reconCleared = [...set]; save(); render(); return; }
+  if(el.id === 'reconAccount'){ reconAccount = el.value; reconAdjIds = []; render(); return; }
   if(el.id === 'billTo'){ billTo = el.value; render(); return; }
   if(el.id === 'billType'){ billType = el.value; render(); return; }
   if(el.id === 'rptTo'){ rptTo = el.value; render(); return; }

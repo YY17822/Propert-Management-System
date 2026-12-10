@@ -83,6 +83,7 @@ function normalizeData(d){
   if(typeof migrateLedger === 'function') migrateLedger(d);    // 第 3 階段：產生應收、沖帳（只轉一次），拿掉收款的「其中押金」
   if(typeof migrateMsgRead === 'function') migrateMsgRead(d);  // 第 3 階段：提醒已讀（msgRead）→ 應收的上次提醒時間
   if(typeof migrateExpensePay === 'function') migrateExpensePay(d);   // 第 3 階段 3b：支出的已付金額 → 付款＋沖帳
+  if(typeof migrateRecon === 'function') migrateRecon(d);              // 第 3 階段 3c：拿掉逐筆打勾；對帳紀錄、其他收支記上銀行帳戶
   ['meters','waterMeters'].forEach(k => { const m = d[k]['']; if(m && !(m.readings||[]).length) delete d[k]['']; });
   return d;
 }

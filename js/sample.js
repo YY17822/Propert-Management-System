@@ -154,5 +154,6 @@ function loadSample(){
     { id:'rc1', date:'2026-06-30', bankBalance: bookBalance('2026-06-30'), note:'' },
     { id:'rc2', date:'2026-11-30', bankBalance: bookBalance('2026-11-30') - 30, note:'差 30 元，可能是手續費' }
   ];
+  migrateRecon(data);                                      // 對帳紀錄記上帳戶（收款帳戶）
   save(); currentPage = 'account'; render();
 }

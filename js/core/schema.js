@@ -210,13 +210,14 @@ const SCHEMA = {
     adj_date:        { type:'date', req:true },
     item:            { type:'text' },
     amount:          { type:'money', req:true },
-    cleared:         { type:'bool' },
+    reconciliation_id: { type:'ref', to:'reconciliations' },   // 由哪一次對帳補的（對帳時補差額）；手動記的其他收支沒有
+    cleared:         { type:'bool' },              // 過渡：3c 起不再逐筆打勾（舊資料讀得進來，存檔時不再寫）
     note:            { type:'text' } } },
   reconciliations: { label:'對帳紀錄', cols: {
     bank_account_id: { type:'ref', to:'bank_accounts', req:true },
     recon_date:      { type:'date', req:true },
     bank_balance:    { type:'money', req:true },
-    book_balance:    { type:'money' },
+    book_balance:    { type:'money' },             // 對帳當時的帳上餘額（補差額之前）；3c 以前的紀錄沒有
     note:            { type:'text' } } },
   // ---- 筆記與檔案（全部物件共用） ----
   notes: { label:'備忘錄', cols: {
@@ -301,7 +302,7 @@ const COL_LABELS = {
   move_in:'入住日', move_out:'退租日', initial_date:'初始日期', reading_date:'抄表日', pay_date:'收款日', refund_date:'退款日',
   expense_date:'日期', period_from:'起日', period_to:'迄日', purchase_date:'購入日', scrap_date:'報廢日', warranty_until:'保固到期',
   adj_date:'日期', recon_date:'對帳日', effective_from:'調價生效日', event_date:'日期', old_end_date:'續約前到期日', new_end_date:'續約後到期日',
-  due_date:'應收日', gen_key:'產生來源', frozen:'不跟著合約更新', sign_date:'簽約日', opening_date:'期初日', archived_at:'移到歷史日', archived:'歷史房客',
+  due_date:'應收日', reconciliation_id:'對帳紀錄', book_balance:'帳上餘額', gen_key:'產生來源', frozen:'不跟著合約更新', sign_date:'簽約日', opening_date:'期初日', archived_at:'移到歷史日', archived:'歷史房客',
   amount:'金額', payout:'退款金額', rent:'月租', deposit:'押金', rate:'單價', reading:'度數', old_reading:'舊表最後度數', initial_reading:'初始度數',
   price:'價格', paid:'已付（舊）', expense_payment_id:'支出付款', expense_id:'支出', bank_balance:'存摺餘額', opening_balance:'期初餘額', category:'類別', status:'狀態', storage_path:'檔案位置'
 };
