@@ -82,6 +82,7 @@ function normalizeData(d){
   upgradeShape(d);                                             // 舊的記憶體格式 → 目前的格式（支出合併、租約調價／續約／更正拆出來）
   if(typeof migrateLedger === 'function') migrateLedger(d);    // 第 3 階段：產生應收、沖帳（只轉一次），拿掉收款的「其中押金」
   if(typeof migrateMsgRead === 'function') migrateMsgRead(d);  // 第 3 階段：提醒已讀（msgRead）→ 應收的上次提醒時間
+  if(typeof migrateExpensePay === 'function') migrateExpensePay(d);   // 第 3 階段 3b：支出的已付金額 → 付款＋沖帳
   ['meters','waterMeters'].forEach(k => { const m = d[k]['']; if(m && !(m.readings||[]).length) delete d[k]['']; });
   return d;
 }

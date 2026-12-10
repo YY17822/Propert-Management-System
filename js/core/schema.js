@@ -157,12 +157,24 @@ const SCHEMA = {
     expense_date:    { type:'date' },
     period_from:     { type:'date' }, period_to: { type:'date' },
     usage:           { type:'num' },
-    amount:          { type:'money' },
-    paid:            { type:'money' },
+    amount:          { type:'money' },             // 應付金額（第 3 階段起：已付多少由付款沖帳加總算出，不另外存）
+    paid:            { type:'money' },             // 過渡：3b 以前存的已付金額。讀檔時轉成付款＋沖帳（migrateExpensePay），轉完就不再寫出
     vendor:          { type:'text' },
     bank_account_id: { type:'ref', to:'bank_accounts' },
-    cleared:         { type:'bool' },
+    cleared:         { type:'bool' },              // 過渡：第 3 階段起對帳勾稽記在付款（expense_payments）
     note:            { type:'text' } } },
+  expense_payments: { label:'支出付款', prop:true, labels: { pay_date:'付款日' }, cols: {
+    pay_date:        { type:'date', req:true },
+    amount:          { type:'money', req:true },
+    method:          { type:'enum', opts:['轉帳','現金','其他'] },
+    bank_account_id: { type:'ref', to:'bank_accounts' },
+    vendor:          { type:'text' },
+    cleared:         { type:'bool' },              // 過渡：對帳勾稽（3c 改成存摺餘額比對後拿掉）
+    note:            { type:'text' } } },
+  expense_allocations: { label:'支出沖帳', cols: {
+    expense_payment_id: { type:'ref', to:'expense_payments', req:true },
+    expense_id:         { type:'ref', to:'expenses', req:true },
+    amount:             { type:'money', req:true } } },
   expense_templates: { label:'支出樣板', prop:true, cols: {
     name:     { type:'text', req:true },
     category: { type:'enum', req:true, opts:['maint','opex','bill','equipment'] },
@@ -291,9 +303,9 @@ const COL_LABELS = {
   adj_date:'日期', recon_date:'對帳日', effective_from:'調價生效日', event_date:'日期', old_end_date:'續約前到期日', new_end_date:'續約後到期日',
   due_date:'應收日', gen_key:'產生來源', frozen:'不跟著合約更新', sign_date:'簽約日', opening_date:'期初日', archived_at:'移到歷史日', archived:'歷史房客',
   amount:'金額', payout:'退款金額', rent:'月租', deposit:'押金', rate:'單價', reading:'度數', old_reading:'舊表最後度數', initial_reading:'初始度數',
-  price:'價格', paid:'已付', bank_balance:'存摺餘額', opening_balance:'期初餘額', category:'類別', status:'狀態', storage_path:'檔案位置'
+  price:'價格', paid:'已付（舊）', expense_payment_id:'支出付款', expense_id:'支出', bank_balance:'存摺餘額', opening_balance:'期初餘額', category:'類別', status:'狀態', storage_path:'檔案位置'
 };
-const colLabel = k => COL_LABELS[k] || k;
+const colLabel = (k, table) => (table && SCHEMA[table] && SCHEMA[table].labels && SCHEMA[table].labels[k]) || COL_LABELS[k] || k;   // 表有自己的名稱（labels）就用它
 // 檢查一張表：回傳問題清單（空陣列＝沒問題）
 //   all：所有表（檢查外鍵用；沒給就不檢查外鍵）
 function validateRows(table, rows, all){
@@ -311,14 +323,14 @@ function validateRows(table, rows, all){
     for(const k of Object.keys(r)) if(!cols[k]) out.push(`${at}有不認得的欄位 ${k}`);
     for(const [k, c] of Object.entries(cols)){
       const v = r[k];
-      if(v == null){ if(c.req) out.push(`${at}缺少${colLabel(k)}`); continue; }
+      if(v == null){ if(c.req) out.push(`${at}缺少${colLabel(k, table)}`); continue; }
       if(!TYPE_CHECK[c.type](v)){
-        out.push(c.type === 'date' ? `${at}的${colLabel(k)}格式不對：「${v}」，要像 2026-12-01` : `${at}的${colLabel(k)}${TYPE_MSG[c.type]}：${JSON.stringify(v).slice(0, 40)}`);
+        out.push(c.type === 'date' ? `${at}的${colLabel(k, table)}格式不對：「${v}」，要像 2026-12-01` : `${at}的${colLabel(k, table)}${TYPE_MSG[c.type]}：${JSON.stringify(v).slice(0, 40)}`);
         continue;
       }
-      if(c.type === 'enum' && !c.opts.includes(v)) out.push(`${at}的${colLabel(k)}不是可用的選項：${JSON.stringify(v)}（可用：${c.opts.join('、')}）`);
+      if(c.type === 'enum' && !c.opts.includes(v)) out.push(`${at}的${colLabel(k, table)}不是可用的選項：${JSON.stringify(v)}（可用：${c.opts.join('、')}）`);
       // 外鍵：指向的那張表有給（讀得進來）才檢查；讀不進來的表不知道裡面有什麼，不連帶判定別張表損毀
-      if(c.type === 'ref' && all && all[c.to] && c.to !== 'members' && !idsOf(c.to).has(v)) out.push(`${at}的${colLabel(k)}指向不存在的${SCHEMA[c.to].label}：${v}`);
+      if(c.type === 'ref' && all && all[c.to] && c.to !== 'members' && !idsOf(c.to).has(v)) out.push(`${at}的${colLabel(k, table)}指向不存在的${SCHEMA[c.to].label}：${v}`);
     }
   });
   return out;

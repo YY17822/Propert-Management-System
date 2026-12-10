@@ -98,7 +98,6 @@ const ACTIONS = {
   editBill:     el => openBillForm(data.expenses.find(b => b.id === el.dataset.id)),
   saveBill:     el => saveBill(el.dataset.id),
   deleteBill:   el => deleteBill(el.dataset.id),
-  billPaidAll:  () => { $('#b_paid').value = $('#b_amount').value; },
   addBillType:  () => addBillType(),
   removeBillType: el => removeBillType(el.dataset.v),
   moveBillType: el => moveBillType(el.dataset.v, Number(el.dataset.dir)),
@@ -111,7 +110,6 @@ const ACTIONS = {
   editOpex:     el => openOpexForm(data.expenses.find(x => x.id === el.dataset.id)),
   saveOpex:     el => saveOpex(el.dataset.id),
   deleteOpex:   el => deleteOpex(el.dataset.id),
-  opexPaidAll:  () => { $('#o_paid').value = $('#o_amount').value; },
   opexSaveAsTemplate: () => opexSaveAsTemplate(),
   openOpexTemplates:  () => openOpexTemplates(),
   newOpexTemplate:    () => openOpexTemplateForm(),
@@ -124,7 +122,9 @@ const ACTIONS = {
   insertPh:     el => insertPlaceholder(el.dataset.v),
   resetTemplates: () => { if(!confirm('把兩段訊息恢復成預設內容？')) return; data.settings.tplUpcoming = DEFAULT_SETTINGS.tplUpcoming; data.settings.tplOverdue = DEFAULT_SETTINGS.tplOverdue; save(); render(); },
   useOpexTemplate:    el => { openOpexForm(); $('#o_template').value = el.dataset.id; applyOpexTemplate(el.dataset.id); },
-  paidAll:      () => { $('#m_paid').value = $('#m_amount').value; },
+  openExpPay:   el => openExpPay(el.dataset.id),
+  saveExpPay:   el => saveExpPay(el.dataset.id),
+  deleteExpPay: el => deleteExpPay(el.dataset.id, el.dataset.exp),
   saveAsTemplate: () => saveAsTemplate(),
   openTemplates:() => openTemplates(),
   newTemplate:  () => openTemplateForm(),
@@ -188,6 +188,7 @@ document.addEventListener('change', e => {
   if(blockedInput(e.target)){ render(); return; }   // 唯讀、暫停：不接受修改，畫面還原
   if(e.target.id === 'miscInput'){ uploadMisc(e.target.files); return; }
   if(e.target.classList && (e.target.classList.contains('p_chk') || e.target.classList.contains('p_use'))){ payAllocChanged(e.target); return; }   // 收款沖帳：勾選、改金額
+  if(e.target.id === 'ep_amount' || (e.target.classList && (e.target.classList.contains('ep_chk') || e.target.classList.contains('ep_use')))){ expPayChanged(e.target); return; }   // 支出付款視窗
   if(e.target.id === 'p_amount'){ if(!payTouched) payInOrder(); else updatePayAlloc(); return; }
   if(e.target.id === 'restoreFile'){ const f = e.target.files[0]; e.target.value = ''; readRestoreFile(f); return; }
   if(e.target.id === 'miscCompress'){ data.settings.miscCompress = e.target.checked; save(); return; }

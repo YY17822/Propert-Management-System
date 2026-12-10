@@ -36,6 +36,8 @@ function ensureCore(d){
   // 應收明細、沖帳（第 3 階段起在 data.charges、data.allocations；以前放在 data.v2，一直是空的）
   if(!Array.isArray(d.charges)) d.charges = [];
   if(!Array.isArray(d.allocations)) d.allocations = [];
+  if(!Array.isArray(d.expensePayments)) d.expensePayments = [];          // 支出付款、支出沖帳（第 3 階段 3b）
+  if(!Array.isArray(d.expenseAllocations)) d.expenseAllocations = [];
   delete v.charges; delete v.payment_allocations;
   ['members', 'audit_log'].forEach(t => { if(!Array.isArray(v[t])) v[t] = []; });
   const P = d.properties[0], A = d.bankAccounts.find(a => a.id === P.receivingAccountId) || d.bankAccounts[0];
@@ -157,10 +159,13 @@ const SPEC = {
                  ['period_from','periodFrom','d'],['period_to','periodTo','d'],['due_date','dueDate','d'],['amount','amount','n'],
                  ['original_amount','originalAmount','n'],['adjust_note','adjustNote','t'],['meter_reading_id','meterReadingId','ref'],
                  ['usage','usage','n'],['rate','rate','n'],['reminded_at','remindedAt','t'],['description','description','t'],['frozen','frozen','b']],
+  expensePayments:    [['pay_date','date','d'],['amount','amount','n'],['method','method','t'],['bank_account_id','bankAccountId','ref'],['vendor','vendor','t'],['note','note','t']],
+  expenseAllocations: [['expense_payment_id','paymentId','ref'],['expense_id','expenseId','ref'],['amount','amount','n']],
   allocations:  [['payment_id','paymentId','ref'],['refund_id','refundId','ref'],['charge_id','chargeId','ref'],['amount','amount','n']],
   bankAccounts: [['name','name','t'],['bank_name','bankName','t'],['account_no','accountNo','t'],['holder','holder','t'],
                  ['opening_date','openingDate','d'],['opening_balance','openingBalance','n'],['active','active','b']]
 };
+// 支出的 paid：3b 以前存的已付金額（過渡）。讀進來給 migrateExpensePay 轉成付款＋沖帳；轉完記憶體裡沒有 paid，存檔時就不會寫出
 // 支出、樣板、檔案：舊格式分成好幾張，新架構合成一張，用 category 分（欄位對照依 category）
 const EXPENSE_SOURCES = [['maintenance','maint'], ['opex','opex'], ['bills','bill']];
 const TEMPLATE_SOURCES = [['maintTemplates','maint'], ['opexTemplates','opex']];
@@ -198,11 +203,11 @@ function upgradeShape(d){
 }
 const FILE_SOURCES = [['contracts','contract'], ['misc','misc']];
 // 對帳勾稽（舊：data.reconCleared 編號清單；新：各表的 cleared 欄位）
-const CLEARED_TABLES = ['payments', 'refunds', 'expenses', 'equipment', 'bank_adjustments'];
+const CLEARED_TABLES = ['payments', 'refunds', 'expenses', 'expense_payments', 'equipment', 'bank_adjustments'];
 // 舊格式裡由上面處理掉的頂層欄位；其他頂層欄位（提醒已讀、轉換版本…）放 legacy_docs
 const HANDLED_KEYS = ['tenants','leases','leaseRateChanges','leaseEvents','stays','payments','refunds','expenses','expenseTemplates',
   'equipment','bankAdj','recons','notes','contracts','misc','meters','waterMeters','settings','bank','reconCleared','v2',
-  'properties','rooms','bankAccounts','charges','allocations'];
+  'properties','rooms','bankAccounts','charges','allocations','expensePayments','expenseAllocations'];
 
 function modelCtx(rooms){
   const byCode = new Map(), byId = new Map();
@@ -265,6 +270,8 @@ function toTables(d){
   tb.payments = (d.payments || []).map(x => packRow(SPEC.payments, x, ctx, { ...prop, ...clr(x.id) }));
   tb.refunds = (d.refunds || []).map(x => packRow(SPEC.refunds, x, ctx, { ...prop, ...clr(x.id) }));
   tb.expenses = d.expenses.map(x => packRow(SPEC[EXPENSE_SPEC[x.category] || 'maintenance'], x, ctx, { ...prop, ...clr(x.id) }));
+  tb.expense_payments = d.expensePayments.map(x => packRow(SPEC.expensePayments, x, ctx, { ...prop, ...clr(x.id) }));
+  tb.expense_allocations = d.expenseAllocations.map(x => packRow(SPEC.expenseAllocations, x, ctx));
   tb.expense_templates = d.expenseTemplates.map(x => packRow(SPEC[TEMPLATE_SPEC[x.category] || 'maintTemplates'], x, ctx, prop));
   tb.equipment = (d.equipment || []).map(x => packRow(SPEC.equipment, x, ctx, { ...prop, ...clr(x.id) }));
   tb.bank_adjustments = (d.bankAdj || []).map(x => packRow(SPEC.bankAdj, x, ctx, { bank_account_id: A.id, ...clr(x.id) }));
@@ -330,6 +337,8 @@ function fromTables(tb){
   d.payments = T('payments').map(r => note(r, unpackRow(SPEC.payments, r, ctx)));
   d.refunds = T('refunds').map(r => note(r, unpackRow(SPEC.refunds, r, ctx)));
   d.expenses = T('expenses').map(r => note(r, unpackRow(SPEC[EXPENSE_SPEC[r.category] || 'maintenance'], r, ctx)));
+  d.expensePayments = T('expense_payments').map(r => note(r, unpackRow(SPEC.expensePayments, r, ctx)));
+  d.expenseAllocations = T('expense_allocations').map(r => unpackRow(SPEC.expenseAllocations, r, ctx));
   d.expenseTemplates = T('expense_templates').map(r => unpackRow(SPEC[TEMPLATE_SPEC[r.category] || 'maintTemplates'], r, ctx));
   d.equipment = T('equipment').map(r => note(r, unpackRow(SPEC.equipment, r, ctx)));
   d.bankAdj = T('bank_adjustments').map(r => note(r, unpackRow(SPEC.bankAdj, r, ctx)));

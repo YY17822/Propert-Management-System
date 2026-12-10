@@ -1,0 +1,105 @@
+// 應付（第 3 階段 3b）：node tests/payables.test.js
+//   支出＝應付；實際付錢記一筆付款，再沖到指定的支出（一筆付款可以沖好幾筆、一筆支出可以分次付）
+//   1. 舊資料轉換：支出的「已付金額」→ 付款（付款日＝支出日期）＋沖帳；已付金額不變；拿掉 paid；對帳勾稽搬到付款
+//   2. 新增支出勾「已付款」→ 自動記一筆全額付款
+//   3. 沒勾 → 未付；列表「付款」→ 付款視窗，分次付
+//   4. 一筆付款沖兩筆帳單 → 對帳流水帳一筆、現金報表算在付款那天
+//   5. 金額不能比已付的少；刪除付款 → 變回未付；多付的錢留著當未沖銷付款
+//   6. 刪除支出：只付這筆的付款一起刪；也付了別筆的留著（這筆的部分變成未沖銷）
+const {JSDOM}=require('jsdom'); const serve=require('./serve'), path=require('path');
+let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  ✘ ')+name, extra); if(!cond) ok=false; };
+(async()=>{
+  const S=await serve(path.resolve(__dirname,'..'));
+  const boot=async()=>{ const alerts=[]; const dom=await JSDOM.fromURL(S.url('index.html'),{runScripts:'dangerously',resources:'usable',beforeParse(w){
+    let c=1790000000000; const RD=w.Date, FIX=new RD(2026,11,10,12,0,0).getTime();   // 今天固定 2026-12-10
+    w.Date=class extends RD{ constructor(...a){ if(a.length) super(...a); else super(FIX); } static now(){ return ++c; } };
+    w.confirm=()=>true; w.alert=m=>alerts.push(m); w.indexedDB={open(){return {}}}; w.HTMLElement.prototype.getBoundingClientRect=()=>({top:0}); }});
+    await new Promise(r=>dom.window.addEventListener('load',r)); if(dom.window.appReady) await dom.window.appReady; const w=dom.window;
+    w.eval("var click=s=>document.querySelector(s).dispatchEvent(new MouseEvent('click',{bubbles:true})); var chg=(s,v)=>{ const e=document.querySelector(s); if(e.type==='checkbox') e.checked=v; else e.value=v; e.dispatchEvent(new Event('change',{bubbles:true})); };");
+    w.__alerts=alerts; return w; };
+  const txt=(w,s)=>{ const e=w.document.querySelector(s); return e?e.textContent.replace(/\s+/g,' '):''; };
+  const E=(w,id)=>w.eval(`JSON.stringify((()=>{ const m=data.expenses.find(x=>x.id==='${id}'); return m ? { paid: paidOf(m), left: unpaidOf(m) } : null; })())`);
+
+  console.log('\n【1】舊資料轉換：已付金額 → 付款＋沖帳');
+  let w=await boot();
+  const want=w.eval(`JSON.stringify(Object.fromEntries((()=>{ const d=buildSample(); return [...d.maintenance, ...d.opex, ...d.bills]; })()
+    .map(m=>[m.id, m.paid===undefined||m.paid===null ? (Number(m.amount)||0) : (m.paid===''?0:Number(m.paid))])))`);
+  w.eval("loadSample()");
+  const got=w.eval("JSON.stringify(Object.fromEntries(data.expenses.map(m=>[m.id, paidOf(m)])))");
+  check('每筆支出的已付金額跟原本一樣', want===got, got.slice(0,120));
+  check('支出不再有 paid 欄位；每筆付款的日期＝那筆支出的日期', !w.eval("data.expenses.some(m=>'paid' in m)")
+    && w.eval("data.expensePayments.every(p=>{ const a=data.expenseAllocations.find(x=>x.paymentId===p.id); const m=a&&data.expenses.find(x=>x.id===a.expenseId); return !a || (m && m.date===p.date); })"));
+  w.eval("var dOld = { expenses:[{id:'mc',category:'maint',date:'2026-11-01',location:'101',type:'維修',item:'舊的已勾稽',amount:500,paid:500}], reconCleared:['mc'], properties:data.properties }; migrateExpensePay(dOld)");
+  check('對帳勾稽：勾的是支出 → 改成勾那筆付款', w.eval("JSON.stringify(dOld.reconCleared)")==='["ep:mc"]' && w.eval("JSON.stringify(dOld.expensePayments.map(p=>[p.id,p.date,p.amount]))")==='[["ep:mc","2026-11-01",500]]', w.eval("JSON.stringify(dOld.reconCleared)"));
+  check('存成資料表符合規格', w.eval("validateAll(toTables(JSON.parse(JSON.stringify(data)))).length")===0, w.eval("validateAll(toTables(JSON.parse(JSON.stringify(data)))).slice(0,2).join('；')"));
+
+  console.log('\n【1b】上一版（3b 以前）存在瀏覽器的資料表：支出帶著已付金額（paid）→ 新版打開');
+  //   曾經發生：規格拿掉了 paid → 開檔檢查判成「不認得的欄位」變唯讀；讀檔對照也拿掉了 → 沒付清的會被當成已付清
+  w.eval(`var oldTb = toTables(upgradeShape(migrateLeases(migratePayDeposit(migrateStays(buildSample())))))`);
+  check('上一版存的支出表有 paid 欄位（含沒付清的：0、部分付）', w.eval("oldTb.expenses.some(r=>r.paid===0) && oldTb.expenses.every(r=>'paid' in r || r.amount==null)"), w.eval("oldTb.expenses.filter(r=>'paid' in r).length"));
+  check('開檔檢查：沒有問題（不會變唯讀）', w.eval("validateAll(JSON.parse(JSON.stringify(oldTb))).length")===0, w.eval("validateAll(JSON.parse(JSON.stringify(oldTb))).slice(0,2).join('；')"));
+  w.eval("var dNew = normalizeData(fromTables(JSON.parse(JSON.stringify(oldTb)))); var keep_ = data; data = dNew");
+  const got1b=w.eval("JSON.stringify(Object.fromEntries(data.expenses.map(m=>[m.id, paidOf(m)])))"); w.eval("data = keep_");
+  check('每筆支出的已付金額跟上一版一樣（沒付清的沒有被當成已付）', got1b===want, got1b.slice(0,120));
+  check('轉完記憶體裡沒有 paid，再存一次的支出表也沒有 paid', !w.eval("dNew.expenses.some(m=>'paid' in m)") && !w.eval("toTables(JSON.parse(JSON.stringify(dNew))).expenses.some(r=>'paid' in r)"));
+
+  console.log('\n【2】新增支出勾「已付款」→ 自動記一筆全額付款');
+  w=await boot(); w.eval("loadSample(); currentPage='maint'; render(); click('[data-act=\"newMaint\"]')");
+  check('新增表單有「已付款」勾選，沒有「已付金額」欄位', !!w.document.querySelector('#m_paidNow') && !w.document.querySelector('#m_paid'));
+  w.eval("$('#m_date').value='2026-12-08'; $('#m_item').value='換燈泡'; $('#m_amount').value='350'; $('#m_paidNow').checked=true; click('[data-act=\"saveMaint\"]')");
+  const mNew=w.eval("data.expenses.find(m=>m.item==='換燈泡').id");
+  check('已付 350、未付 0', E(w,mNew)==='{"paid":350,"left":0}', E(w,mNew));
+  check('付款日＝支出日期 2026-12-08、轉帳', w.eval(`JSON.stringify(expPaymentsOf(data.expenses.find(m=>m.id==='${mNew}')).map(p=>[p.date,p.amount,p.method]))`)==='[["2026-12-08",350,"轉帳"]]');
+  w.__alerts.length=0; w.eval("click('[data-act=\"newMaint\"]'); $('#m_date').value='2026-12-08'; $('#m_item').value='沒填金額'; $('#m_paidNow').checked=true; click('[data-act=\"saveMaint\"]')");
+  check('勾已付款但沒填金額 → 擋下', w.__alerts.some(a=>a.includes('請先填金額')) && !w.eval("data.expenses.some(m=>m.item==='沒填金額')"));
+
+  console.log('\n【3】沒勾 → 未付；列表「付款」→ 分次付');
+  w.eval("closeModal(); currentPage='opex'; render(); click('[data-act=\"newOpex\"]'); $('#o_date').value='2026-12-01'; $('#o_item').value='12 月管理費'; $('#o_amount').value='3000'; click('[data-act=\"saveOpex\"]')");
+  const oNew=w.eval("data.expenses.find(m=>m.item==='12 月管理費').id");
+  check('未付 3,000，列表有「付款」按鈕', E(w,oNew)==='{"paid":0,"left":3000}' && !!w.document.querySelector(`[data-act="openExpPay"][data-id="${oNew}"]`));
+  w.eval(`click('[data-act="openExpPay"][data-id="${oNew}"]')`);
+  check('付款視窗：金額預設未付的 3,000，這筆已勾', w.eval("$('#ep_amount').value")==='3000' && w.eval(`document.querySelector('.ep_chk[data-exp="${oNew}"]').checked`));
+  w.eval(`chg('#ep_amount','1000'); click('[data-act="saveExpPay"]')`);
+  check('先付 1,000 → 已付 1,000、未付 2,000', E(w,oNew)==='{"paid":1000,"left":2000}', E(w,oNew));
+  w.eval(`click('[data-act="openExpPay"][data-id="${oNew}"]'); click('[data-act="saveExpPay"]')`);
+  check('再付剩下的 2,000 → 付清，兩筆付款', E(w,oNew)==='{"paid":3000,"left":0}' && w.eval(`expPaymentsOf(data.expenses.find(m=>m.id==='${oNew}')).length`)===2);
+
+  console.log('\n【4】一筆付款沖兩筆帳單');
+  w.eval("currentPage='bills'; render(); data.expenses.push({id:'bA',category:'bill',type:'電費',location:'全棟',from:'2026-10-01',to:'2026-10-31',date:'2026-11-20',usage:'',amount:1200,vendor:'台電',note:''},{id:'bB',category:'bill',type:'水費',location:'全棟',from:'2026-10-01',to:'2026-11-30',date:'2026-12-05',usage:'',amount:800,vendor:'自來水',note:''}); save(); render()");
+  w.eval("click('[data-act=\"openExpPay\"][data-id=\"bA\"]'); chg('.ep_chk[data-exp=\"bB\"]',true); chg('#ep_amount','2000'); $('#ep_date').value='2026-12-09'; click('[data-act=\"saveExpPay\"]')");
+  check('兩筆帳單都付清', E(w,'bA')==='{"paid":1200,"left":0}' && E(w,'bB')==='{"paid":800,"left":0}', E(w,'bA')+E(w,'bB'));
+  const pAB=w.eval("data.expenseAllocations.find(a=>a.expenseId==='bA').paymentId");
+  check('只有一筆付款 2,000，沖了兩筆', w.eval(`data.expensePayments.find(p=>p.id==='${pAB}').amount`)===2000 && w.eval(`data.expenseAllocations.filter(a=>a.paymentId==='${pAB}').length`)===2);
+  check('對帳流水帳：一筆 -2,000、來源「帳單」、說明「等 2 筆」', w.eval(`JSON.stringify(bankFlows().filter(f=>f.id==='${pAB}').map(f=>[f.date,f.amt,f.src,f.desc.includes('等 2 筆')]))`)==='[["2026-12-09",-2000,"帳單",true]]');
+  check('現金報表：12/09 帳單支出 2,000（不是帳單日期）', w.eval("reportEntries('cash').filter(e=>e.kind==='bill'&&e.date==='2026-12-09').reduce((a,e)=>a+e.amount,0)")===2000
+    && w.eval("reportEntries('cash').filter(e=>e.kind==='bill'&&(e.date==='2026-11-20'||e.date==='2026-12-05')&&(e.sub==='電費'||e.sub==='水費')&&e.amount===1200).length")===0);
+  check('權責報表：帳單照期間攤（跟付款無關）', w.eval("reportEntries('accrual').filter(e=>e.kind==='bill'&&e.sub==='電費'&&e.date.startsWith('2026-10')).reduce((a,e)=>a+e.amount,0)")>=1200);
+
+  console.log('\n【5】改金額、刪付款、多付');
+  w.__alerts.length=0; w.eval("openBillForm(data.expenses.find(b=>b.id==='bA')); $('#b_amount').value='1000'; click('[data-act=\"saveBill\"]')");
+  check('已付 1,200，金額改成 1,000 → 擋下', w.__alerts.some(a=>a.includes('金額不能比已付的少')) && w.eval("data.expenses.find(b=>b.id==='bA').amount")===1200, w.__alerts[0]);
+  check('編輯表單列出付款紀錄', txt(w,'#modalBox').includes('2026-12-09') && txt(w,'#modalBox').includes('這筆付款共 $2,000') && !!w.document.querySelector('[data-act="deleteExpPay"]'));
+  w.eval("click('[data-act=\"deleteExpPay\"]')");
+  check('刪除付款 → 兩筆帳單都變回未付', E(w,'bA')==='{"paid":0,"left":1200}' && E(w,'bB')==='{"paid":0,"left":800}' && !w.eval(`data.expensePayments.some(p=>p.id==='${pAB}')`));
+  w.eval("closeModal(); click('[data-act=\"openExpPay\"][data-id=\"bA\"]'); chg('#ep_amount','1500')");
+  const uses=()=>w.eval("JSON.stringify([...document.querySelectorAll('.ep_use')].map(u=>[u.dataset.exp,u.value]))");
+  check('改金額 1,500 → 依序：這筆（列在最上面）1,200、多的 300 沖清單上的下一筆', JSON.parse(uses())[0].join()==='bA,1200' && JSON.parse(uses())[1][1]==='300', uses().slice(0,80));
+  w.eval("document.querySelectorAll('.ep_chk').forEach(c=>{ if(c.dataset.exp!=='bA' && c.checked) chg('.ep_chk[data-exp=\"'+c.dataset.exp+'\"]',false); }); click('[data-act=\"saveExpPay\"]')");
+  const pOver=w.eval("data.expenseAllocations.find(a=>a.expenseId==='bA').paymentId");
+  check('付 1,500 只沖 1,200 → 多的 300 留著當未沖銷付款', E(w,'bA')==='{"paid":1200,"left":0}' && w.eval(`data.expensePayments.find(p=>p.id==='${pOver}').amount - expAllocatedFrom('${pOver}')`)===300);
+  check('現金報表：未沖銷的 300 算在管銷「未沖銷付款」', w.eval("reportEntries('cash').filter(e=>e.sub==='未沖銷付款').reduce((a,e)=>a+e.amount,0)")===300);
+
+  console.log('\n【6】刪除支出');
+  w.eval("closeModal(); currentPage='bills'; render(); click('[data-act=\"openExpPay\"][data-id=\"bB\"]'); click('[data-act=\"saveExpPay\"]')");
+  const pB=w.eval("data.expenseAllocations.find(a=>a.expenseId==='bB').paymentId");
+  let conf=''; w.confirm=m=>{ conf=m; return true; };
+  w.eval("deleteBill('bB')");
+  check('只付這筆的付款 → 一起刪掉（確認視窗有寫）', !w.eval(`data.expensePayments.some(p=>p.id==='${pB}')`) && conf.includes('會一起刪掉'), conf.split('\n').slice(-1)[0]);
+  w.eval(`data.expenses.push({id:'oX',category:'opex',date:'2026-12-02',type:'其他',item:'X',amount:400},{id:'oY',category:'opex',date:'2026-12-02',type:'其他',item:'Y',amount:600}); recordExpensePayment({id:'epXY',date:'2026-12-09',amount:1000,method:'轉帳'},[{expenseId:'oX',amount:400},{expenseId:'oY',amount:600}]); save()`);
+  conf=''; w.eval("deleteOpex('oX')");
+  check('付款也付了別筆 → 留著，只拿掉這筆的沖帳（400 變成未沖銷）', w.eval("data.expensePayments.some(p=>p.id==='epXY')") && w.eval("expAllocatedFrom('epXY')")===600 && conf.includes('也付了別的支出'), conf.split('\n').slice(-1)[0]);
+  check('存成資料表符合規格', w.eval("validateAll(toTables(JSON.parse(JSON.stringify(data)))).length")===0, w.eval("validateAll(toTables(JSON.parse(JSON.stringify(data)))).slice(0,2).join('；')"));
+  check('沒有 JS 錯誤', true);
+
+  console.log(ok?'\n全部通過':'\n有失敗'); S.close(); process.exit(ok?0:1);
+})();

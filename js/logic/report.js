@@ -1,8 +1,7 @@
 /* =========================================================
    計算：報表（權責、按應收日、現金）
    ========================================================= */
-// 已付金額：舊資料沒有這欄時，當作已全額付清
-const paidOf = m => (m.paid === undefined || m.paid === null) ? (Number(m.amount)||0) : (m.paid === '' ? 0 : Number(m.paid));   // accrual 權責（按月攤提）／ due 按應收日／ cash 現金
+// 支出已付金額：paidOf（js/logic/expenses.js，第 3 階段起＝付款沖帳合計）   // accrual 權責（按月攤提）／ due 按應收日／ cash 現金
 
 // 權責：把一期房租攤到它涵蓋的每個月
 //   1. 先按「租期月份」平均分：年繳 $84,000 → 12 個租期月，每月 $7,000；季繳 → 3 個租期月
@@ -105,16 +104,35 @@ function reportEntries(basis){   // basis：accrual 權責／due 按應收日／
     });
   });
   data.equipment.forEach(e => out.push({ date:e.purchaseDate, kind:'equip', amount:Number(e.price)||0, room:e.location, sub:e.name }));
-  expensesOf('maint').forEach(m => out.push({ date:m.date, kind:'maint', amount: cash ? paidOf(m) : (Number(m.amount)||0), room:m.location, sub:m.type }));
-  expensesOf('opex').forEach(x => out.push({ date:x.date, kind:'opex', amount: cash ? paidOf(x) : (Number(x.amount)||0), room:'', sub:x.type }));
-  // 帳單：權責 → 依帳單期間攤；按應收日 → 帳單日期；現金 → 已付金額算在帳單日期
-  expensesOf('bill').forEach(b => {
-    const room = b.location || '全棟';
-    if(cash) out.push({ date:b.date, kind:'bill', amount:paidOf(b), room, sub:b.type });
-    else if(due || !b.from || !b.to) out.push({ date:b.date, kind:'bill', amount:Number(b.amount)||0, room, sub:b.type });
-    else splitByDays(b.from, b.to, Number(b.amount)||0).forEach(seg => out.push({ date:seg.date, kind:'bill', amount:seg.amount, room, sub:b.type }));
-  });
+  // 支出：現金 → 每一筆付款，照沖帳算在付款那天（見 expenseCashEntries）；權責、按應收日 → 支出金額
+  if(cash) out.push(...expenseCashEntries());
+  else {
+    expensesOf('maint').forEach(m => out.push({ date:m.date, kind:'maint', amount: Number(m.amount)||0, room:m.location, sub:m.type }));
+    expensesOf('opex').forEach(x => out.push({ date:x.date, kind:'opex', amount: Number(x.amount)||0, room:'', sub:x.type }));
+    // 帳單：權責 → 依帳單期間攤；按應收日 → 帳單日期
+    expensesOf('bill').forEach(b => {
+      const room = b.location || '全棟';
+      if(due || !b.from || !b.to) out.push({ date:b.date, kind:'bill', amount:Number(b.amount)||0, room, sub:b.type });
+      else splitByDays(b.from, b.to, Number(b.amount)||0).forEach(seg => out.push({ date:seg.date, kind:'bill', amount:seg.amount, room, sub:b.type }));
+    });
+  }
   return out.filter(e => e.amount && e.date);
+}
+// 現金報表的支出：每一筆付款，照沖帳算在付款那天（類別、位置看沖到的那筆支出）；沒沖到支出的部分算管銷「未沖銷付款」
+function expenseCashEntries(){
+  const out = [], byId = new Map((data.expenses || []).map(m => [m.id, m]));
+  const KIND = { maint:'maint', opex:'opex', bill:'bill', equipment:'equip' };
+  (data.expensePayments || []).forEach(p => {
+    let used = 0;
+    rowsWhere('expenseAllocations', 'paymentId', p.id).forEach(a => {
+      const m = byId.get(a.expenseId); if(!m) return;
+      used += a.amount;
+      out.push({ date:p.date, kind: KIND[m.category] || 'opex', amount:a.amount,
+                 room: m.category === 'bill' ? (m.location || '全棟') : m.category === 'opex' ? '' : (m.location || ''), sub:m.type });
+    });
+    if(p.amount - used) out.push({ date:p.date, kind:'opex', amount:p.amount - used, room:'', sub:'未沖銷付款' });
+  });
+  return out;
 }
 const isIncome = k => k === 'rent' || k === 'util' || k === 'prepaid' || k === 'other';
 const EXP_KINDS = [['equip','設備'],['maint','維護整修'],['opex','管銷'],['bill','帳單']];

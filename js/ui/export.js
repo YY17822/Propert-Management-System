@@ -94,7 +94,7 @@ function buildExportWorkbook(){
     sheetOrder.forEach(t => {
       const rows = tables[t] || [];
       const keys = [...new Set(rows.flatMap(r => Object.keys(r)))];
-      addSheet(wb, exportSheetName(t), keys.map(k => EXPORT_COL_LABELS[k] || COL_LABELS[k] ? `${EXPORT_COL_LABELS[k] || COL_LABELS[k]}（${k}）` : k), rows.map(r => keys.map(k => cellValue(r[k]))));
+      addSheet(wb, exportSheetName(t), keys.map(k => { const lb = EXPORT_COL_LABELS[k] || (colLabel(k, t) !== k ? colLabel(k, t) : ''); return lb ? `${lb}（${k}）` : k; }), rows.map(r => keys.map(k => cellValue(r[k]))));
     });
     return wb;
   });

@@ -20,14 +20,13 @@ function renderOpex(){
   const allTypes = [...new Set([...opexTypesOf(), ...expensesOf('opex').map(x => x.type).filter(Boolean)])];
   const byType = allTypes.map(tp => [tp, base.filter(x => x.type === tp).reduce((a,x)=>a+(Number(x.amount)||0),0)]).filter(x => x[1] > 0);
   const rows = list.map(x => {
-    const left = (Number(x.amount)||0) - paidOf(x);
     return `
     <tr>
       <td>${esc(x.date)}</td><td>${opexChip(x.type)}</td>
       <td class="desc-strong"><b>${esc(x.item)}</b>${x.note ? `<div class="small muted pre">${esc(x.note)}</div>` : ''}</td>
       <td>${show(x.vendor)}</td>
       <td class="num">${money(x.amount)}</td>
-      <td class="num">${money(paidOf(x))}${left > 0 ? `<div class="small warn">未付 ${money(left)}</div>` : left === 0 && x.amount !== '' ? '<div class="paid-mark small">✓</div>' : ''}</td>
+      <td class="num">${expPaidCell(x)}</td>
       <td><button class="btn sm" data-act="editOpex" data-id="${x.id}">編輯</button></td></tr>`; }).join('');
   return `
     <div class="toolbar">
@@ -66,8 +65,8 @@ function openOpexForm(x){
       <label>類別<select id="o_type">${opexTypeOptions(x.type)}</select></label>
       <label class="full"><span>項目 <span class="req">*</span></span><input id="o_item" value="${esc(x.item)}" placeholder="例如：591 刊登廣告、12 月管理員薪資"></label>
       <label>金額<input type="number" min="0" id="o_amount" value="${esc(x.amount)}"></label>
-      <label>已付金額<span class="inline-field"><input type="number" min="0" id="o_paid" value="${x.id ? esc(paidOf(x)) : ''}"><button type="button" class="btn sm" data-act="opexPaidAll">全額已付</button></span></label>
       <label class="full">對象／廠商<input id="o_vendor" value="${esc(x.vendor)}" placeholder="例如：591 租屋網、管理員 王先生"></label>
+      ${expPaidField(x, 'o')}
       <label class="full">備註<textarea id="o_note">${esc(x.note)}</textarea></label>
     </div>
     <div class="form-actions">
@@ -86,17 +85,17 @@ function saveOpex(id){
   const v = k => $('#o_' + k).value.trim();
   if(!v('item')){ alert('請輸入項目'); return; }
   if(!v('date')){ alert('請選擇日期'); return; }
-  const amount = v('amount') === '' ? '' : Number(v('amount')), paid = v('paid') === '' ? 0 : Number(v('paid'));
-  if(amount !== '' && paid > amount){ if(!confirm('已付金額比金額還多，確定嗎？')) return; }
-  const rec = { date:v('date'), type:v('type'), item:v('item'), amount, paid, vendor:v('vendor'), note:$('#o_note').value };
-  if(id) Object.assign(data.expenses.find(x => x.id === id), rec);
-  else data.expenses.push({ id:'o'+Date.now(), category:'opex', ...rec });
+  const amount = v('amount') === '' ? '' : Number(v('amount')), old = id && data.expenses.find(x => x.id === id);
+  if(!expSaveCheck(old, amount, 'o')) return;               // 勾了已付款要有金額；金額不能比已付的少
+  const rec = { date:v('date'), type:v('type'), item:v('item'), amount, vendor:v('vendor'), note:$('#o_note').value };
+  if(old) Object.assign(old, rec);
+  else { const x = { id:'o'+Date.now(), category:'opex', ...rec }; data.expenses.push(x); expAfterSave(x, 'o'); }   // 勾了已付款 → 記一筆付款
   save(); closeModal(); render();
 }
 function deleteOpex(id){
   const x = data.expenses.find(r => r.id === id);
-  if(!confirm(`確定刪除「${x.date} ${x.item}」？`)) return;
-  data.expenses = data.expenses.filter(r => r.id !== id);
+  if(!confirm(`確定刪除「${x.date} ${x.item}」？` + expDeleteText(x))) return;
+  removeExpense(id);                                         // 連同付款（只付這筆的）一起刪
   save(); closeModal(); render();
 }
 // ---------- 管銷常用樣板 ----------

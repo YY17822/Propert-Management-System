@@ -28,9 +28,14 @@ function bankFlows(){
   (data.payments || []).forEach(p => out.push({ id:p.id, date:p.date, src:'房客收款', desc:`${payRoom(p)} ${tName(p.tenantId)}・${p.method || ''}${p.note ? '・' + p.note : ''}`, amt: p.amount }));
   (data.refunds || []).forEach(r => { if(Number(r.payout)) out.push({ id:r.id, date:r.date, src:'退款', desc:`${tRoom(r.tenantId, r.leaseId, r.date)} ${tName(r.tenantId)}・${REFUND_KINDS[r.kind]}${r.note ? '・' + r.note : ''}`, amt: -Number(r.payout) }); });
   data.equipment.forEach(e => { if(Number(e.price)) out.push({ id:e.id, date:e.purchaseDate, src:'設備', desc:`${e.location} ${e.name}`, amt: -Number(e.price) }); });
-  expensesOf('maint').forEach(m => { const v = paidOf(m); if(v) out.push({ id:m.id, date:m.date, src:'維護整修', desc:`${m.location} ${m.item}`, amt: -v }); });
-  expensesOf('opex').forEach(x => { const v = paidOf(x); if(v) out.push({ id:x.id, date:x.date, src:'管銷', desc:x.item, amt: -v }); });
-  expensesOf('bill').forEach(x => { const v = paidOf(x); if(v) out.push({ id:x.id, date:x.date, src:'帳單', desc:`${x.type}${x.from ? ' ' + md(x.from) + '～' + md(x.to) : ''}`, amt: -v }); });
+  // 支出付款（第 3 階段 3b）：一筆付款一筆；來源看沖到哪一類支出（好幾類寫「支出」），說明寫第一筆支出（好幾筆加「等 N 筆」）
+  const expDesc = m => m.category === 'maint' ? `${m.location} ${m.item}` : m.category === 'bill' ? `${m.type}${m.from ? ' ' + md(m.from) + '～' + md(m.to) : ''}` : (m.item || m.type || '');
+  (data.expensePayments || []).forEach(p => {
+    const ms = rowsWhere('expenseAllocations', 'paymentId', p.id).map(a => (data.expenses || []).find(m => m.id === a.expenseId)).filter(Boolean);
+    const cats = [...new Set(ms.map(m => m.category))];
+    const src = cats.length === 1 ? EXP_CAT_LABEL[cats[0]] : cats.length ? '支出' : '支出（未沖銷）';
+    out.push({ id:p.id, date:p.date, src, desc: (ms[0] ? expDesc(ms[0]) : (p.vendor || '')) + (ms.length > 1 ? ` 等 ${ms.length} 筆` : '') + (p.note ? '・' + p.note : ''), amt: -p.amount });
+  });
   (data.bankAdj || []).forEach(a => out.push({ id:a.id, date:a.date, src: a.amount >= 0 ? '其他收入' : '其他支出', desc:a.item + (a.note ? '・' + a.note : ''), amt: a.amount, manual:true }));
   return out.filter(f => f.date && (!b.startDate || f.date >= b.startDate)).sort((a,b2) => a.date < b2.date ? -1 : a.date > b2.date ? 1 : 0);
 }

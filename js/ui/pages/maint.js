@@ -21,7 +21,6 @@ function renderMaint(){
   const byType = allTypes.map(tp => [tp, base.filter(m => m.type === tp).reduce((a,m)=>a+(Number(m.amount)||0),0)]).filter(x => x[1] > 0);
   const eqName = id => { const e = data.equipment.find(x => x.id === id); return e ? e.name : ''; };
   const rows = list.map(m => {
-    const left = (Number(m.amount)||0) - paidOf(m);
     return `
     <tr>
       <td>${esc(m.date)}</td><td>${esc(m.location)}</td><td>${typeChip(m.type)}</td>
@@ -29,7 +28,7 @@ function renderMaint(){
         ${m.note ? `<div class="small muted pre">${esc(m.note)}</div>` : ''}</td>
       <td>${show(m.vendor)}</td>
       <td class="num">${money(m.amount)}</td>
-      <td class="num">${money(paidOf(m))}${left > 0 ? `<div class="small warn">未付 ${money(left)}</div>` : left === 0 && m.amount !== '' ? '<div class="paid-mark small">✓</div>' : ''}</td>
+      <td class="num">${expPaidCell(m)}</td>
       <td><button class="btn sm" data-act="editMaint" data-id="${m.id}">編輯</button></td></tr>`; }).join('');
   return `
     <div class="toolbar">
@@ -77,8 +76,8 @@ function openMaintForm(m){
       <label>相關設備（選填）<select id="m_equip">${equipOptions(m.location, m.equipmentId)}</select></label>
       <label class="full"><span>項目 <span class="req">*</span></span><input id="m_item" value="${esc(m.item)}" placeholder="例如：冷氣清洗、補冷媒"></label>
       <label>金額<input type="number" min="0" id="m_amount" value="${esc(m.amount)}"></label>
-      <label>已付金額<span class="inline-field"><input type="number" min="0" id="m_paid" value="${m.id ? esc(paidOf(m)) : esc(m.paid)}"><button type="button" class="btn sm" data-act="paidAll">全額已付</button></span></label>
       <label class="full">廠商／師傅<input id="m_vendor" value="${esc(m.vendor)}"></label>
+      ${expPaidField(m, 'm')}
       <label class="full">備註<textarea id="m_note">${esc(m.note)}</textarea></label>
     </div>
     <div class="form-actions">
@@ -99,18 +98,18 @@ function saveMaint(id){
   const v = k => $('#m_' + k).value.trim();
   if(!v('item')){ alert('請輸入項目'); return; }
   if(!v('date')){ alert('請選擇日期'); return; }
-  const amount = v('amount') === '' ? '' : Number(v('amount')), paid = v('paid') === '' ? 0 : Number(v('paid'));
-  if(amount !== '' && paid > amount){ if(!confirm('已付金額比金額還多，確定嗎？')) return; }
+  const amount = v('amount') === '' ? '' : Number(v('amount')), old = id && data.expenses.find(m => m.id === id);
+  if(!expSaveCheck(old, amount, 'm')) return;               // 勾了已付款要有金額；金額不能比已付的少
   const rec = { date:v('date'), location:v('location'), type:v('type'), equipmentId:v('equip'), item:v('item'),
-                amount, paid, vendor:v('vendor'), note:$('#m_note').value };
-  if(id) Object.assign(data.expenses.find(m => m.id === id), rec);
-  else data.expenses.push({ id:'m'+Date.now(), category:'maint', ...rec });
+                amount, vendor:v('vendor'), note:$('#m_note').value };
+  if(old) Object.assign(old, rec);
+  else { const x = { id:'m'+Date.now(), category:'maint', ...rec }; data.expenses.push(x); expAfterSave(x, 'm'); }   // 勾了已付款 → 記一筆付款
   save(); closeModal(); render();
 }
 function deleteMaint(id){
   const m = data.expenses.find(x => x.id === id);
-  if(!confirm(`確定刪除「${m.date} ${m.location} ${m.item}」？`)) return;
-  data.expenses = data.expenses.filter(x => x.id !== id);
+  if(!confirm(`確定刪除「${m.date} ${m.location} ${m.item}」？` + expDeleteText(m))) return;
+  removeExpense(id);                                         // 連同付款（只付這筆的）一起刪
   save(); closeModal(); render();
 }
 // ---------- 常用樣板 ----------

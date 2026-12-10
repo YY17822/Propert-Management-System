@@ -54,7 +54,8 @@ const KNOWN_STEPS = process.env.AS_TABLES ? { 51: ['log'], 67: ['log', 'modal'],
 // 3a-4c 起提醒已讀改記在每筆應收的「上次提醒時間」（舊版：催繳內容有任何變化就重新算未讀）：
 //   跟改結構前的版本比時，未讀的紅點、分頁上的提醒數不比（規則由 lease.test.js【46】測）；
 //   例：改 201 電表初始度數（步驟 66）、王小明搬出（步驟 39）後，舊版又變未讀，新版那幾筆都提醒過了
-const noUnread=h=>process.env.AS_TABLES ? h.replace(/<button class="msg-btn"[^>]*>💬(<span class="msg-dot[^"]*">\d+<\/span>)?<\/button>/g,'<button class="msg-btn">💬</button>').replace(/<span class="tab-badge">\d+<\/span>/g,'') : h;
+const noPayBtn=h=>h.replace(/<div><button class="btn sm" data-act="openExpPay" data-id="[^"]*">付款<\/button><\/div>/g,'');   // 3b 起支出列表未付的多一個「付款」按鈕
+const noUnread=h=>process.env.AS_TABLES ? noPayBtn(h).replace(/<button class="msg-btn"[^>]*>💬(<span class="msg-dot[^"]*">\d+<\/span>)?<\/button>/g,'<button class="msg-btn">💬</button>').replace(/<span class="tab-badge">\d+<\/span>/g,'') : h;
 // AS_TABLES=1（第 2 階段起）：兩邊的 data 都用「新版的轉換程式」轉成新架構資料表再比
 //   （記憶體裡的格式改了，例如維護整修、管銷、帳單合成一張支出；比的是內容，不是格式）
 let asTables=j=>j;
@@ -67,7 +68,10 @@ if(process.env.AS_TABLES){
   //   3a-4 起收款不再記「其中押金」（改成沖到押金那筆的沖帳），舊版的 legacy.deposit 也不比
   asTables=j=>{ ctx.__j=j; return vm.runInContext(`(() => { const tb = toTables(JSON.parse(__j)); delete tb.charges; delete tb.payment_allocations;
     tb.payments.forEach(p => { if(p.legacy){ delete p.legacy.deposit; if(!Object.keys(p.legacy).length) delete p.legacy; } });
-    tb.legacy_docs = tb.legacy_docs.filter(r => r.id !== 'ledgerV' && r.id !== 'msgRead'); return JSON.stringify(tb); })()`,ctx); };   // ledgerV：應收、沖帳轉過的標記；msgRead：3a-4c 起改記在應收的提醒時間
+    tb.legacy_docs = tb.legacy_docs.filter(r => r.id !== 'ledgerV' && r.id !== 'msgRead' && r.id !== 'expPayV');
+    delete tb.expense_payments; delete tb.expense_allocations;                      // 3b 起支出的已付金額在付款表（已付由畫面的已付欄、報表比）
+    tb.expenses.forEach(x => { if(x.legacy){ delete x.legacy.paid; if(!Object.keys(x.legacy).length) delete x.legacy; } });
+    return JSON.stringify(tb); })()`,ctx); };   // ledgerV：應收、沖帳轉過的標記；msgRead：3a-4c 起改記在應收的提醒時間
 }
 // 第 2 階段起刻意改的地方：設定頁的收款帳號改寫到銀行帳戶（data-acct），比對畫面時換回舊名稱
 const sameNames=h=>h.replace(/data-acct="bankName"/g,'data-set="bankName"').replace(/data-acct="accountNo"/g,'data-set="bankAccount"').replace(/data-acct="holder"/g,'data-set="bankHolder"');

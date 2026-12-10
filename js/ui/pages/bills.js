@@ -21,7 +21,6 @@ function renderBills(){
   const allTypes = [...new Set([...billTypesOf(), ...expensesOf('bill').map(b => b.type).filter(Boolean)])];
   const byType = allTypes.map(tp => [tp, base.filter(b => b.type === tp).reduce((a,b)=>a+(Number(b.amount)||0),0)]).filter(x => x[1] > 0);
   const rows = list.map(b => {
-    const left = (Number(b.amount)||0) - paidOf(b);
     return `
     <tr>
       <td>${esc(b.date)}</td><td>${billChip(b.type)}</td><td>${esc(b.location || '全棟')}</td>
@@ -29,7 +28,7 @@ function renderBills(){
       <td class="num">${b.usage !== '' && b.usage != null ? esc(b.usage) + ' 度' : '—'}</td>
       <td class="desc-strong">${show(b.vendor)}${b.note ? `<div class="small muted pre">${esc(b.note)}</div>` : ''}</td>
       <td class="num">${money(b.amount)}</td>
-      <td class="num">${money(paidOf(b))}${left > 0 ? `<div class="small warn">未付 ${money(left)}</div>` : left === 0 && b.amount !== '' ? '<div class="paid-mark small">✓</div>' : ''}</td>
+      <td class="num">${expPaidCell(b)}</td>
       <td><button class="btn sm" data-act="editBill" data-id="${b.id}">編輯</button></td></tr>`; }).join('');
   return `
     <div class="toolbar">
@@ -67,8 +66,8 @@ function openBillForm(b){
       <label>帳單日期／繳費期限<input type="date" id="b_date" value="${esc(b.date || today())}"></label>
       <label>用量（度，選填）<input type="number" min="0" id="b_usage" value="${esc(b.usage)}"></label>
       <label>金額<input type="number" min="0" id="b_amount" value="${esc(b.amount)}"></label>
-      <label>已付金額<span class="inline-field"><input type="number" min="0" id="b_paid" value="${b.id ? esc(paidOf(b)) : ''}"><button type="button" class="btn sm" data-act="billPaidAll">全額已付</button></span></label>
       <label class="full">對象／電號<input id="b_vendor" value="${esc(b.vendor)}" placeholder="例如：台電 電號 01-2345-6789"></label>
+      ${expPaidField(b, 'b')}
       <label class="full">備註<textarea id="b_note">${esc(b.note)}</textarea></label>
     </div>
     <div class="small muted" style="margin-top:8px">「帳單期間」用來在報表的權責看法裡，把帳單金額依天數攤到各月；沒填期間就算在帳單日期那個月。</div>
@@ -83,18 +82,18 @@ function saveBill(id){
   if(!v('date')){ alert('請選擇帳單日期'); return; }
   if(v('amount') === ''){ alert('請輸入金額'); return; }
   if(v('from') && v('to') && v('to') < v('from')){ alert('帳單期間的迄日要在起日之後'); return; }
-  const amount = Number(v('amount')), paid = v('paid') === '' ? 0 : Number(v('paid'));
-  if(paid > amount){ if(!confirm('已付金額比金額還多，確定嗎？')) return; }
+  const amount = Number(v('amount')), old = id && data.expenses.find(b => b.id === id);
+  if(!expSaveCheck(old, amount, 'b')) return;               // 勾了已付款要有金額；金額不能比已付的少
   const rec = { type:v('type'), location:v('location'), from:v('from'), to:v('to'), date:v('date'),
-                usage: v('usage') === '' ? '' : Number(v('usage')), amount, paid, vendor:v('vendor'), note:$('#b_note').value };
-  if(id) Object.assign(data.expenses.find(b => b.id === id), rec);
-  else data.expenses.push({ id:'b'+Date.now(), category:'bill', ...rec });
+                usage: v('usage') === '' ? '' : Number(v('usage')), amount, vendor:v('vendor'), note:$('#b_note').value };
+  if(old) Object.assign(old, rec);
+  else { const x = { id:'b'+Date.now(), category:'bill', ...rec }; data.expenses.push(x); expAfterSave(x, 'b'); }   // 勾了已付款 → 記一筆付款
   save(); closeModal(); render();
 }
 function deleteBill(id){
   const b = data.expenses.find(x => x.id === id);
-  if(!confirm(`確定刪除「${b.date} ${b.type} ${money(b.amount)}」這張帳單？`)) return;
-  data.expenses = data.expenses.filter(x => x.id !== id);
+  if(!confirm(`確定刪除「${b.date} ${b.type} ${money(b.amount)}」這張帳單？` + expDeleteText(b))) return;
+  removeExpense(id);                                         // 連同付款（只付這筆的）一起刪
   save(); closeModal(); render();
 }
 // 設定分頁：帳單類別

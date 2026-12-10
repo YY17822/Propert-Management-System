@@ -22,7 +22,9 @@ const screens=w=>{ const out=[]; for(const p of PAGES){ w.eval(`currentPage='${p
   for(const id of w.eval("data.tenants.map(t=>t.id)")){ w.eval(`openAccount('${id}')`); out.push(w.document.getElementById('modalBox').innerHTML); } return out; };
 // 跨版本比對用：13 個分頁＋帳款視窗裡的金額（總覽列、應收明細表）
 //   3a-4c 起收款表單（勾選沖帳）、收款紀錄（顯示沖了哪幾筆）是刻意改的畫面，跟舊版不比
-const screensCore=w=>{ const out=[]; for(const p of PAGES){ w.eval(`currentPage='${p}';render()`); out.push(sameNames(w.document.getElementById('view').innerHTML)); }
+//   3b 起支出列表未付的那幾筆多一個「付款」按鈕，也不比
+const noPayBtn=h=>h.replace(/<div><button class="btn sm" data-act="openExpPay" data-id="[^"]*">付款<\/button><\/div>/g,'');
+const screensCore=w=>{ const out=[]; for(const p of PAGES){ w.eval(`currentPage='${p}';render()`); out.push(noPayBtn(sameNames(w.document.getElementById('view').innerHTML))); }
   for(const id of w.eval("data.tenants.map(t=>t.id)")){ w.eval(`openAccount('${id}')`); const q=s=>{ const e=w.document.querySelector('#modalBox '+s); return e?e.innerHTML:''; }; out.push(q('.sum-row')+q('table.items')); } return out; };
 const MUTATE=[
  "loadSample()",

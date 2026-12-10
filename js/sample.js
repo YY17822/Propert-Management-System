@@ -148,7 +148,7 @@ function buildSample(){
 function loadSample(){
   if(!confirm('載入範例資料會「取代」目前所有資料（房客、抄表、收款、設備、維護整修、管銷、帳單、對帳、備忘錄），確定嗎？\n（筆記本裡已上傳的合約書和雜項檔案會保留）')) return;
   const keepFiles = { contracts: data.contracts || [], misc: data.misc || [] };   // 已上傳的檔案不要因為載入範例而遺失
-  data = migrateLedger(upgradeShape(migrateLeases(migratePayDeposit(migrateStays(buildSample()))))); data.contracts = keepFiles.contracts; data.misc = keepFiles.misc;   // migrateLedger：產生應收、沖帳（收款的「其中押金」→ 沖押金）
+  data = migrateExpensePay(migrateLedger(upgradeShape(migrateLeases(migratePayDeposit(migrateStays(buildSample())))))); data.contracts = keepFiles.contracts; data.misc = keepFiles.misc;   // migrateLedger：產生應收、沖帳（收款的「其中押金」→ 沖押金）；migrateExpensePay：支出已付金額 → 付款
   // 範例對帳紀錄：6/30 對得起來；11/30 有一筆跨行手續費 $30 還沒記
   data.recons = [
     { id:'rc1', date:'2026-06-30', bankBalance: bookBalance('2026-06-30'), note:'' },
