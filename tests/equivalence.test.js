@@ -25,7 +25,7 @@ const STEPS=[
  "currentPage='room';render(); click('[data-act=\"pickTenant\"][data-room=\"103\"]')", "click('[data-act=\"pickForRoom\"][data-id=\"s1\"]')", "$('#mi_date').value='2026-11-15'; click('[data-act=\"putInRoom\"]')",
  "openAccount('s1')",
  "data.tenants.push({id:'N',name:'取消的人',startDate:'2026-11-20',endDate:'2027-11-19',rent:7000,payCycle:'month',deposit:14000,elecRate:5,waterRate:15}); currentPage='account'; render()",
- "openAccount('N')", "$('#p_amount').value='21000'; click('[data-act=\"addPayment\"]')",
+ "openAccount('N')", "$('#p_amount').value='21000'; if($('#p_deposit')) $('#p_deposit').value='14000'; click('[data-act=\"addPayment\"]')",
  "click('[data-act=\"cancelTenant\"][data-id=\"N\"]')", "$('#cx_fee').value='7000'; click('[data-act=\"doCancelTenant\"]')",
  "openAccount('N')", "document.querySelector('.refund-box').open=true; $('#r_kind').value='over'; $('#r_kind').dispatchEvent(new Event('change',{bubbles:true})); $('#r_amount').value='14000'; click('[data-act=\"addRefund\"]')",
  "currentPage='account';render(); click('[data-act=\"archiveTenant\"][data-id=\"N\"]')",
@@ -36,17 +36,25 @@ const STEPS=[
  "currentPage='account';render()", "openAccount('s4')",
  "openAccount('s4'); document.querySelector('.refund-box').open=true; $('#r_kind').value='deposit'; $('#r_kind').dispatchEvent(new Event('change',{bubbles:true})); $('#r_deduct').value='1500'; $('#r_deduct').dispatchEvent(new Event('input',{bubbles:true}))",
  "click('[data-act=\"addRefund\"]')",
- "currentPage='meter';render(); const el=document.querySelector('[data-chg=\"initial\"][data-meter=\"201\"][data-kind=\"elec\"]'); el.value='2900'; el.dispatchEvent(new Event('change',{bubbles:true}))",
- "openAccount('s3'); click('[data-act=\"editPayDeposit\"]')",
+ "currentPage='meter';render(); const el=document.querySelector('[data-chg=\"initial\"][data-meter=\"201\"][data-kind=\"elec\"]'); el.value='2900'; el.dispatchEvent(new Event('change',{bubbles:true})); if(typeof pendingOf==='function'){ const t=data.tenants.find(x=>x.id==='s3'); pendingOf(t).forEach(x=>applyPending(t,x.row.id)); save(); render(); }",
+ "openAccount('s3'); const b=document.querySelector('[data-act=\"editPayDeposit\"]'); if(b) click('[data-act=\"editPayDeposit\"]')",
  "deleteTenant('s2')", "data.tenants.push({id:'Z',name:'Z'}); deleteTenant('Z')",
  "openMessage('s2','overdue')", "click('[data-act=\"go\"][data-page=\"settings\"]')",
  ...PAGES.map(p=>`currentPage='${p}';render()`),
  "rptBasis='cash';currentPage='report';render()",
 ];
 // 刻意改變的地方（只在跟改結構前的版本比時才會不同）：{ 步驟: [不比的欄位] }
-//   66：改 201 電表初始度數 → 那期電費已收款（$660 → 合約算出 $1,210），3a-4 起不自動改、列入「合約變更待確認」，
-//       所以舊版多一則催繳（分頁上的提醒數 2），新版維持 1。資料（data）、畫面（view）照樣比
-const KNOWN_STEPS = process.env.AS_TABLES ? { 66: ['tabs'] } : {};
+//   51：「取消的人」用舊格式加進來、沒有合約 → 沒有應收可以沖；3a-4c 起收款沒沖任何應收會先問（log 多一個確認）
+//   66：改 201 電表初始度數，已收款的那期電費（$660 → 合約算出 $1,210）3a-4 起不自動改、列入「合約變更待確認」；
+//       新版在同一步按「改成新的」（舊版沒有這個功能，不受影響），之後兩邊的帳一樣
+//       改成新的之後那期是 $1,210、已收 $660：舊版會自動從後面幾期挪錢補齊，新版沖帳不會自動挪（還差 $550，帳款總額一樣）
+//       → 201 的帳款明細（67～69 的視窗）、Room 卡片的欠款期數（72）每一筆已收的分配不同
+//   67：舊版收款紀錄有「押金」按鈕（問其中押金多少，log 多一個 PROMPT）；新版改成「沖帳」，沒有這個按鈕
+const KNOWN_STEPS = process.env.AS_TABLES ? { 51: ['log'], 67: ['log', 'modal'], 68: ['modal'], 69: ['modal'], 72: ['view'] } : {};
+// 3a-4c 起提醒已讀改記在每筆應收的「上次提醒時間」（舊版：催繳內容有任何變化就重新算未讀）：
+//   跟改結構前的版本比時，未讀的紅點、分頁上的提醒數不比（規則由 lease.test.js【46】測）；
+//   例：改 201 電表初始度數（步驟 66）、王小明搬出（步驟 39）後，舊版又變未讀，新版那幾筆都提醒過了
+const noUnread=h=>process.env.AS_TABLES ? h.replace(/<button class="msg-btn"[^>]*>💬(<span class="msg-dot[^"]*">\d+<\/span>)?<\/button>/g,'<button class="msg-btn">💬</button>').replace(/<span class="tab-badge">\d+<\/span>/g,'') : h;
 // AS_TABLES=1（第 2 階段起）：兩邊的 data 都用「新版的轉換程式」轉成新架構資料表再比
 //   （記憶體裡的格式改了，例如維護整修、管銷、帳單合成一張支出；比的是內容，不是格式）
 let asTables=j=>j;
@@ -59,10 +67,13 @@ if(process.env.AS_TABLES){
   //   3a-4 起收款不再記「其中押金」（改成沖到押金那筆的沖帳），舊版的 legacy.deposit 也不比
   asTables=j=>{ ctx.__j=j; return vm.runInContext(`(() => { const tb = toTables(JSON.parse(__j)); delete tb.charges; delete tb.payment_allocations;
     tb.payments.forEach(p => { if(p.legacy){ delete p.legacy.deposit; if(!Object.keys(p.legacy).length) delete p.legacy; } });
-    tb.legacy_docs = tb.legacy_docs.filter(r => r.id !== 'ledgerV'); return JSON.stringify(tb); })()`,ctx); };   // ledgerV：應收、沖帳轉過的標記
+    tb.legacy_docs = tb.legacy_docs.filter(r => r.id !== 'ledgerV' && r.id !== 'msgRead'); return JSON.stringify(tb); })()`,ctx); };   // ledgerV：應收、沖帳轉過的標記；msgRead：3a-4c 起改記在應收的提醒時間
 }
 // 第 2 階段起刻意改的地方：設定頁的收款帳號改寫到銀行帳戶（data-acct），比對畫面時換回舊名稱
 const sameNames=h=>h.replace(/data-acct="bankName"/g,'data-set="bankName"').replace(/data-acct="accountNo"/g,'data-set="bankAccount"').replace(/data-acct="holder"/g,'data-set="bankHolder"');
+// 帳款視窗：收款表單（3a-4c 起勾選沖帳）、收款紀錄（顯示沖了哪幾筆）是刻意改的畫面，兩邊都拿掉再比；總覽、應收明細、退款照樣比
+const cutBetween=(h,a,b)=>{ const i=h.indexOf(a); if(i<0) return h; const j=h.indexOf(b,i); return j<0 ? h : h.slice(0,i)+h.slice(j); };
+const sameModal=h=>cutBetween(cutBetween(h,'<div class="section">新增收款</div>','<div class="section">應收明細</div>'),'<div class="section">收款紀錄</div>','<details class="refund-box"');
 // 第一個不同的地方（路徑：舊 → 新）
 const firstDiff=(a,b,p='')=>{ if(JSON.stringify(a)===JSON.stringify(b)) return ''; if(!a||!b||typeof a!=='object'||typeof b!=='object') return p+'：'+String(JSON.stringify(a)).slice(0,160)+' → '+String(JSON.stringify(b)).slice(0,160); for(const k of new Set([...Object.keys(a),...Object.keys(b)])){ const r=firstDiff(a[k],b[k],p+'.'+k); if(r) return r; } return p+'（順序不同）'; };
 const textDiff=(a,b)=>{ let i=0; while(i<a.length && a[i]===b[i]) i++; return '…'+a.slice(Math.max(0,i-60),i+100)+'\n    新：…'+b.slice(Math.max(0,i-60),i+100); };
@@ -76,7 +87,7 @@ const textDiff=(a,b)=>{ let i=0; while(i<a.length && a[i]===b[i]) i++; return '�
   let diff=0;
   for(let i=0;i<STEPS.length;i++){
     const snap=x=>{ x.log.length=0; let err=''; try{ x.w.eval(STEPS[i]); }catch(e){ err='THROW:'+e.message; }
-      return JSON.stringify({err, log:x.log.slice(), data:asTables(x.w.eval('JSON.stringify(data)')), view:sameNames(x.w.document.getElementById('view').innerHTML), modal:x.w.document.getElementById('modal').className+x.w.document.getElementById('modalBox').innerHTML, tabs:x.w.document.getElementById('tabs').innerHTML, ver:x.w.document.getElementById('version').textContent}); };
+      return JSON.stringify({err, log:x.log.slice(), data:asTables(x.w.eval('JSON.stringify(data)')), view:noUnread(sameNames(x.w.document.getElementById('view').innerHTML)), modal:x.w.document.getElementById('modal').className+sameModal(x.w.document.getElementById('modalBox').innerHTML), tabs:noUnread(x.w.document.getElementById('tabs').innerHTML), ver:x.w.document.getElementById('version').textContent}); };
     const strip=j=>process.env.IGNORE_VER?JSON.stringify({...JSON.parse(j),ver:''}):j;
     const known=j=>{ if(!KNOWN_STEPS[i]) return j; const o=JSON.parse(j); KNOWN_STEPS[i].forEach(k=>{ o[k]='（已知差異，不比）'; }); return JSON.stringify(o); };
     const a=known(strip(snap(A))), b=known(strip(snap(B)));

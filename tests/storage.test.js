@@ -20,10 +20,14 @@ const PAGES=['room','tenant','meter','water','account','equip','maint','opex','b
 const sameNames=h=>h.replace(/data-acct="bankName"/g,'data-set="bankName"').replace(/data-acct="accountNo"/g,'data-set="bankAccount"').replace(/data-acct="holder"/g,'data-set="bankHolder"');
 const screens=w=>{ const out=[]; for(const p of PAGES){ w.eval(`currentPage='${p}';render()`); out.push(sameNames(w.document.getElementById('view').innerHTML)); }
   for(const id of w.eval("data.tenants.map(t=>t.id)")){ w.eval(`openAccount('${id}')`); out.push(w.document.getElementById('modalBox').innerHTML); } return out; };
+// 跨版本比對用：13 個分頁＋帳款視窗裡的金額（總覽列、應收明細表）
+//   3a-4c 起收款表單（勾選沖帳）、收款紀錄（顯示沖了哪幾筆）是刻意改的畫面，跟舊版不比
+const screensCore=w=>{ const out=[]; for(const p of PAGES){ w.eval(`currentPage='${p}';render()`); out.push(sameNames(w.document.getElementById('view').innerHTML)); }
+  for(const id of w.eval("data.tenants.map(t=>t.id)")){ w.eval(`openAccount('${id}')`); const q=s=>{ const e=w.document.querySelector('#modalBox '+s); return e?e.innerHTML:''; }; out.push(q('.sum-row')+q('table.items')); } return out; };
 const MUTATE=[
  "loadSample()",
  "currentPage='room';render(); click('[data-act=\"removeFromRoom\"][data-room=\"101\"]'); $('#mo_date').value='2026-11-15'; click('[data-act=\"doRemoveFromRoom\"]')",
- "openAccount('s1'); $('#p_amount').value='5000'; $('#p_deposit').value=''; click('[data-act=\"addPayment\"]')",
+ "openAccount('s1'); $('#p_amount').value='5000'; click('[data-act=\"addPayment\"]')",
  "(()=>{ if(typeof openTerminateLease==='function'){ data.tenants.push({id:'N',name:'取消的人'}); data.leases.push({id:'LN',tenantId:'N',roomId:'',startDate:'2026-11-20',endDate:'2027-11-19',rent:7000,payCycle:'month',deposit:14000,rateChanges:[],rentAdjust:{}}); save(); openTerminateLease('N'); $('#tm_date').value='2026-11-19'; $('#tm_fee').value='3000'; click('[data-act=\"doTerminateLease\"]'); } else { data.tenants.push({id:'N',name:'取消的人',startDate:'2026-11-20',endDate:'2027-11-19',rent:7000,payCycle:'month',deposit:14000}); save(); openCancelTenant('N'); $('#cx_fee').value='3000'; click('[data-act=\"doCancelTenant\"]'); } })()",
  "openRates('s2'); $('#rt_kind').value='rent'; $('#rt_from').value='2027-08-01'; $('#rt_rate').value='9000'; click('[data-act=\"addRate\"]')",
  "currentPage='meter';render(); const el=document.querySelector('[data-chg=\"initial\"][data-meter=\"303\"][data-kind=\"elec\"]'); el.value='777'; el.dispatchEvent(new Event('change',{bubbles:true}))",
@@ -61,7 +65,7 @@ const MUTATE=[
   // 3. 只存變動的部分
   const C=await boot(NEWU); C.w.eval('loadSample()'); await C.w.eval('flushSave()');
   C.w.eval("var OPS=[]; const L=STORAGE_ADAPTERS.local, u=L.upsert.bind(L), r=L.remove.bind(L); L.upsert=(t,x)=>{OPS.push('upsert '+t+' '+x.length+' 筆');return u(t,x)}; L.remove=(t,x)=>{OPS.push('remove '+t+' '+x.length+' 筆');return r(t,x)};");
-  C.w.eval("openAccount('s2'); $('#p_amount').value='1000'; $('#p_deposit').value='0'; click('[data-act=\"addPayment\"]')"); await C.w.eval('flushSave()');
+  C.w.eval("openAccount('s2'); $('#p_amount').value='1000'; click('[data-act=\"addPayment\"]')"); await C.w.eval('flushSave()');
   check('收一筆款 → 只寫入那一筆（＋它的沖帳）', C.w.eval('OPS.join()')==='upsert payments 1 筆,upsert payment_allocations 1 筆', C.w.eval('OPS.join("、")'));
   C.w.eval("OPS.length=0; deletePayment(data.payments.at(-1).id,'s2')"); await C.w.eval('flushSave()');
   check('刪一筆收款 → 只刪那一筆（＋它的沖帳）', C.w.eval('OPS.join()')==='remove payments 1 筆,remove payment_allocations 1 筆', C.w.eval('OPS.join("、")'));
@@ -80,7 +84,7 @@ const MUTATE=[
     const V2=await boot(V1U, vst), N4=await boot(NEWU, vst);
     check('新版打開舊格式：每位房客的帳款和舊版相同', accs(V2.w)===accs(N4.w));
     check('新版打開舊格式：報表相同', ['accrual','due','cash'].every(b=>V2.w.eval(`JSON.stringify(reportEntries('${b}').map(e=>[e.date,e.kind,e.amount,e.sub]))`)===N4.w.eval(`JSON.stringify(reportEntries('${b}').map(e=>[e.date,e.kind,e.amount,e.sub]))`)));
-    check('新版打開舊格式：13 個分頁＋帳款視窗畫面和舊版相同', JSON.stringify(screens(V2.w))===JSON.stringify(screens(N4.w)));
+    check('新版打開舊格式：13 個分頁＋帳款視窗的金額（總覽、應收明細）和舊版相同', JSON.stringify(screensCore(V2.w))===JSON.stringify(screensCore(N4.w)));
     await new Promise(r=>setTimeout(r,20)); await N4.w.eval('flushSave()'); const nst=dump(N4.w);
     const empties=['docs','readings','maintenance','opex','bills','bankAdj','recons'].filter(t=>nst['suite:'+t]!==undefined);
     check('自動轉成新架構存回去：新表都有資料、舊表清空', JSON.parse(nst['suite:expenses']).length>0 && JSON.parse(nst['suite:meter_readings']).length>0 && empties.every(t=>JSON.parse(nst['suite:'+t]).length===0), empties.map(t=>t+'('+JSON.parse(nst['suite:'+t]).length+')').join(' '));

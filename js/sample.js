@@ -137,7 +137,7 @@ function buildSample(){
     { id:'adj2', date:'2026-08-15', item:'房東提領', amount:-30000, note:'' },
     { id:'adj3', date:'2026-11-21', item:'利息', amount:90, note:'' }
   ];
-  return { tenants, meters, waterMeters, payments, equipment, maintenance, maintTemplates, opex, opexTemplates, settings, msgRead:{}, bills,
+  return { tenants, meters, waterMeters, payments, equipment, maintenance, maintTemplates, opex, opexTemplates, settings, bills,
            bank, bankAdj, recons:[], reconCleared:[], refunds:[],
            notes: [
              { id:'n1', title:'常用師傅電話', content:'冷氣：陳師傅 0912-111-222\n水電：林師傅 0933-444-555\n鎖匠：24 小時 0800-000-123', color:'#2b6a99', pinned:true, createdAt:'2026-03-02', updatedAt:'2026-11-20' },

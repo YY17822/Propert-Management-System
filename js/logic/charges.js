@@ -298,16 +298,33 @@ function takeBack(t, amount){
 }
 
 // ---------- 記錄收款、退款（畫面和測試都用這兩個，沖帳一起寫好） ----------
-// 記一筆收款 rec（不含「其中押金」）：dep＝其中押金，沖 rec.leaseId 那份合約的押金；其餘依序沖還沒收齊的應收
-//   （3a-4b 改成收款視窗勾選要沖哪幾筆）
-function recordPayment(rec, dep = 0){
+// 記一筆收款 rec，沖帳二選一：
+//   picks＝[{ chargeId, amount }]：收款視窗勾選的那幾筆（沒勾的錢留著當未沖銷收款）
+//   picks＝數字（或不給）：其中押金，沖 rec.leaseId 那份合約的押金；其餘依序沖還沒收齊的應收（舊資料、測試用）
+function recordPayment(rec, picks = 0){
   const t = data.tenants.find(x => x.id === rec.tenantId), src = { paymentId: rec.id };
   data.payments = data.payments || [];
   data.payments.push(rec);
   syncLedger();
-  if(dep) addAlloc(chargeRowId('dep|' + rec.leaseId), src, dep);
-  allocateInOrder(t, src, rec.amount - dep);
+  if(Array.isArray(picks)){ picks.forEach(x => addAlloc(x.chargeId, src, x.amount)); return rec; }
+  if(picks) addAlloc(chargeRowId('dep|' + rec.leaseId), src, picks);
+  allocateInOrder(t, src, rec.amount - picks);
   return rec;
+}
+// 重新沖帳：一筆收款原本的沖帳拿掉，改成 picks
+function reallocatePayment(pid, picks){
+  const src = { paymentId: pid };
+  dropAllocs(src); syncLedger();
+  picks.forEach(x => addAlloc(x.chargeId, src, x.amount));
+}
+// 收款視窗可以沖的應收：還沒收齊的（含押金，已退的除外），依沖帳順序（舊合約先、同一份合約依應收日）
+//   mine：{ 應收id: 這筆收款原本沖的 }（重新沖帳時，這筆原本沖的可以重新分配）
+function payTargets(t, mine = {}){
+  const L = ledgerFor(t), order = {};
+  leasesOf(t.id).forEach((l, k) => order[l.id] = k);
+  return L.items.map((i, k) => ({ i, k, id: L.charges[k].id, left: (i.deposit && i.refunded) ? 0 : L.charges[k].amount - (L.paid[L.charges[k].id] || 0) + (mine[L.charges[k].id] || 0) }))
+    .filter(x => x.left > 0)
+    .sort((a, b) => ((order[a.i.leaseId] ?? 0) - (order[b.i.leaseId] ?? 0)) || (a.k - b.k));
 }
 // 記一筆退款 rec：
 //   退押金：扣款沖「押金扣款」、抵扣沖還沒收齊的帳（依序）、轉押金沖新合約的押金（最多到還沒收的押金，多的留著當未沖銷）

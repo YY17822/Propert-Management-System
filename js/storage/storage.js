@@ -41,7 +41,7 @@ const ARRAY_TABLES = ['tenants','leases','stays','payments','refunds','equipment
 // 電表／水表：data.meters / data.waterMeters 是 { 房號: { initial, initialDate, readings:[...] } }
 //   存成兩張表：meters（每個表一筆）、readings（每次抄表一筆）
 const METER_STORES = { elec:'meters', water:'waterMeters' };
-// 其他（settings、bank、msgRead、reconCleared、payDepositV …）：存在 docs 表，一個名字一筆 { id:名字, value }
+// 其他（settings、bank、reconCleared、payDepositV …；msgRead 第 3 階段起改記在應收）：存在 docs 表，一個名字一筆 { id:名字, value }
 
 function toTablesV1(d){   // 舊格式（第 1 階段以前）的資料表：轉換舊資料用
   const tb = { meters: [], readings: [], docs: [] };
@@ -75,12 +75,13 @@ function fromTablesV1(tb){   // 舊格式（第 1 階段以前）的資料表 �
 // 讀進來之後補齊欄位、做舊資料轉換（每種實作共用）
 function normalizeData(d){
   d.tenants = d.tenants || [];
-  ['meters','waterMeters','settings','msgRead','bank'].forEach(k => { d[k] = d[k] || {}; });
+  ['meters','waterMeters','settings','bank'].forEach(k => { d[k] = d[k] || {}; });
   ['payments','equipment','bankAdj','recons','reconCleared','refunds','notes','contracts','misc'].forEach(k => { d[k] = d[k] || []; });
   migrateStays(d); migratePayDeposit(d); migrateLeases(d);   // 舊資料轉換（順序不能換：後面的要用到前面轉好的）
   migrateBillTypes(d);
   upgradeShape(d);                                             // 舊的記憶體格式 → 目前的格式（支出合併、租約調價／續約／更正拆出來）
   if(typeof migrateLedger === 'function') migrateLedger(d);    // 第 3 階段：產生應收、沖帳（只轉一次），拿掉收款的「其中押金」
+  if(typeof migrateMsgRead === 'function') migrateMsgRead(d);  // 第 3 階段：提醒已讀（msgRead）→ 應收的上次提醒時間
   ['meters','waterMeters'].forEach(k => { const m = d[k]['']; if(m && !(m.readings||[]).length) delete d[k]['']; });
   return d;
 }
@@ -93,7 +94,7 @@ function guardMissingTables(d, missing){
   if(lost('leases')) d.leases = d.leases || [];
   return d;
 }
-const emptyData = () => ({ tenants: [], meters: {}, waterMeters: {}, payments: [], equipment: [], expenses: [], expenseTemplates: [], leaseRateChanges: [], leaseEvents: [], settings: {}, msgRead: {}, bills: [], bank: {}, bankAdj: [], recons: [], reconCleared: [],
+const emptyData = () => ({ tenants: [], meters: {}, waterMeters: {}, payments: [], equipment: [], expenses: [], expenseTemplates: [], leaseRateChanges: [], leaseEvents: [], settings: {}, bills: [], bank: {}, bankAdj: [], recons: [], reconCleared: [],
   refunds: [], notes: [], contracts: [], misc: [], stays: [], leases: [], payDepositV: 1 });
 
 // ---------- 內容檢查：讀得進來，但內容不合理的，也當成損毀 ----------

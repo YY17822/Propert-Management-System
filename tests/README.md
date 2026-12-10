@@ -11,7 +11,7 @@ npm install jsdom@24
 對兩個版本執行同一串 86 步操作（放入／移出房客、換房、取消入住、收款、退押金、
 調整單價與房租、改初始度數、續住、各分頁、各視窗…），每一步比對資料、畫面、跳出的提示文字。
 ```
-git worktree add ../舊版 <舊的 commit>        # 或把舊版資料夾另外放一份
+mkdir -p ../舊版 && git archive <舊的 commit> | tar -x -C ../舊版   # 或把舊版資料夾另外放一份（不用 git worktree，不會改到 .git）
 node tests/equivalence.test.js ../舊版/index.html index.html
 ```
 結果應為「不同 0 步｜JS 錯誤 舊 0、新 0」。（版本號不同時，最後的 ver 欄位會不同，屬正常）
@@ -122,7 +122,7 @@ node tests/baseline.js check lease_012  # 只跑某一份測試資料
 用 `DUMP_DATASETS=tests/baseline/datasets node tests/lease.test.js` 產生），每份在 4 個固定的「今天」各算一次。
 基準檔（`tests/baseline/*.snap.json`）很大，不放進 git；用標籤 baseline-v0（改結構前的程式）重新產生：
 ```
-git worktree add ../基準版 baseline-v0
+mkdir -p ../基準版 && git archive baseline-v0 | tar -x -C ../基準版
 BASELINE_CODE=../基準版 node tests/baseline.js save
 ```
 
@@ -135,7 +135,7 @@ node tests/model.test.js
 
 storage.test.js 第三個參數（第 1 階段起）：改資料結構前的版本，測「舊格式資料表 → 新版打開會自動轉換」
 ```
-git worktree add /tmp/old_bundle d083740 && git worktree add /tmp/base_v0 baseline-v0
+mkdir -p /tmp/old_bundle /tmp/base_v0 && git archive d083740 | tar -x -C /tmp/old_bundle && git archive baseline-v0 | tar -x -C /tmp/base_v0
 node tests/storage.test.js "$PWD/index.html" /tmp/old_bundle/demo2.html /tmp/base_v0
 ```
 
@@ -173,5 +173,14 @@ node tests/allocation.test.js
   已收款的期別遇到解約、續約、撤銷解約時不自動改：確認視窗改列「已收款、不會自動改」，之後列入「合約變更待確認」，
   測試照情境選「改成新的」（applyPending）再檢查；【21】另外從畫面測卡片標籤、待確認清單、兩個按鈕
 - baseline.js：收款的「其中押金」欄位刻意拿掉，比對時不看（IGNORE）；應收多了 chargeId，不看
-- equivalence.test.js：收款舊的 legacy.deposit、轉換標記 ledgerV 不比；
-  已知差異（KNOWN_STEPS）：步驟 66 改電表初始度數，已收款的那期電費不自動改，分頁上的提醒數跟舊版不同
+- equivalence.test.js：收款舊的 legacy.deposit、轉換標記 ledgerV 不比；步驟 66 改電表初始度數後，新版多按一次「改成新的」
+
+## 第 3 階段 3a-4c 起的測試調整（收款勾選沖帳、催繳扣未沖銷收款、提醒時間）
+- 收款視窗沒有「其中押金」：押金是可以勾的一筆；storage／resilience 測試拿掉填 #p_deposit 的地方
+- lease.test.js【36】改成勾押金那筆；新增【46】：收款勾選、都不勾＝未沖銷、重新沖帳、超過擋下、
+  催繳扣掉未沖銷收款（訊息寫「已收到的 $X（已扣除）」、夠付清就不催繳、卡片標「有未沖銷收款待處理」）、
+  提醒時間（打開提醒記在應收；只在應收日以前提醒過，過期後催繳又是未讀）
+- allocation.test.js【6】：舊資料的 msgRead → 應收的上次提醒時間
+- storage.test.js：新版打開舊格式的畫面比對，帳款視窗只比金額（總覽、應收明細）
+- equivalence.test.js（AS_TABLES）：帳款視窗的收款表單、收款紀錄不比；未讀紅點、分頁提醒數不比；msgRead 不比；
+  已知差異 KNOWN_STEPS（51、67～69、72），原因寫在測試檔裡

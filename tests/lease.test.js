@@ -558,21 +558,22 @@ const ALL=[];
   w.eval("openAccount('s1'); $('#r_kind').value='over'; $('#r_kind').dispatchEvent(new Event('change',{bubbles:true})); $('#r_amount').value='1825'; click('[data-act=\"addRefund\"]')");
   check('退剛好 1,825 → 結清', bal(w)===0);
   w=await fresh(); w.__alerts.length=0;
-  w.eval("openAccount('s1'); $('#p_date').value='2027-06-01'; $('#p_amount').value='7500'; $('#p_deposit') && ($('#p_deposit').value='0'); click('[data-act=\"addPayment\"]')");
+  w.eval("openAccount('s1'); $('#p_date').value='2027-06-01'; $('#p_amount').value='7500'; click('[data-act=\"addPayment\"]')");
   check('收款日期填未來 → 擋下，欠款不變', w.__alerts.some(a=>a.includes('收款日期不能晚於今天')) && bal(w)===8175, w.__alerts[0]);
   w.eval("recordPayment({id:'p35b',tenantId:'s1',date:'2026-12-06',amount:20000}); save(); openAccount('s1'); $('#r_kind').value='over'; $('#r_kind').dispatchEvent(new Event('change',{bubbles:true})); $('#r_date').value='2027-01-01'; $('#r_amount').value='100'; click('[data-act=\"addRefund\"]')");
   check('退款日期填未來 → 擋下', w.__alerts.some(a=>a.includes('退款日期不能晚於今天')));
 
-  console.log('\n【36】「其中押金」不能超過還沒收的押金；流水帳的房號看錢沖到哪間');
+  console.log('\n【36】沖押金不能超過還沒收的押金；流水帳的房號看錢沖到哪間');
   w=await fresh();
   w.eval("data.tenants.push({id:'N',name:'新人'}); data.leases.push({id:'LN',tenantId:'N',roomId:'103',startDate:'2026-12-10',endDate:'2027-12-09',rent:7000,payCycle:'month',deposit:14000,rateChanges:[],rentAdjust:{}}); recordPayment({id:'pn1',tenantId:'N',leaseId:'LN',date:'2026-12-01',amount:5000},5000); save()");
-  w.__alerts.length=0; w.eval("openAccount('N'); $('#p_amount').value='20000'; $('#p_deposit').value='20000'; click('[data-act=\"addPayment\"]')");
-  check('押金還差 9,000，其中押金填 20,000 → 擋下', w.__alerts.some(a=>a.includes('押金只差 $9,000 還沒收')) && w.eval("data.payments.filter(p=>p.tenantId==='N').length")===1, w.__alerts[0]);
-  w.eval("$('#p_deposit').value='9000'; click('[data-act=\"addPayment\"]')");
-  check('填 9,000 → 存好，押金收齊', w.eval("accountOf(data.tenants.find(t=>t.id==='N')).items.find(i=>i.deposit).covered")===14000);
-  w.eval("recordPayment({id:'pn2',tenantId:'N',date:'2026-12-06',amount:20000}); save()");
-  w.__alerts.length=0; w.prompt=()=>'3000'; w.eval("editPayDeposit('pn2','N')");
-  check('押金收齊後，修改另一筆的「其中押金」→ 擋下', w.__alerts.some(a=>a.includes('押金已經收齊')) && w.eval("allocatedFrom({paymentId:'pn2'},true)")===0, w.__alerts[0]);
+  // 3a-4c 起：收款視窗勾選要沖哪幾筆（押金也是其中一筆），沒有「其中押金」欄位
+  const depUse=v=>`const u=document.querySelector('.p_use[data-charge="c:dep|LN"]'); u.value='${v}'; u.dispatchEvent(new Event('change',{bubbles:true}));`;
+  w.__alerts.length=0; w.eval("openAccount('N'); $('#p_amount').value='20000'; " + depUse(20000) + " click('[data-act=\"addPayment\"]')");
+  check('押金還差 9,000，押金那筆填 20,000 → 擋下', w.__alerts.some(a=>a.includes('還沒收的只有 $9,000')) && w.eval("data.payments.filter(p=>p.tenantId==='N').length")===1, w.__alerts[0]);
+  w.eval(depUse(9000) + " click('[data-act=\"addPayment\"]')");
+  check('改成 9,000 → 存好，押金收齊', w.eval("accountOf(data.tenants.find(t=>t.id==='N')).items.find(i=>i.deposit).covered")===14000);
+  w.eval("recordPayment({id:'pn2',tenantId:'N',date:'2026-12-06',amount:20000}); save(); openPayAlloc('pn2','N')");
+  check('押金收齊後，重新沖帳另一筆 → 押金不在可以沖的清單裡', !w.document.querySelector('.p_use[data-charge="c:dep|LN"]') && w.eval("allocatedFrom({paymentId:'pn2'},true)")===0);
 
   w=await fresh(); w.confirm=()=>true; terminate(w,'2026-11-30');
   w.eval("openSignLease('s1'); $('#sg_room').value='103'; $('#sg_startDate').value='2026-12-01'; $('#sg_endDate').value='2027-11-30'; $('#sg_rent').value='6000'; click('[data-act=\"doSignLease\"]')");
@@ -730,6 +731,36 @@ const ALL=[];
   check('改選 103 新合約的押金：不會出現「轉成 101」，選單藏起來', !opts45().includes('轉成 101') && w.document.querySelector('#r_depToBox').hidden, opts45());
   w.eval("$('#r_lease').value='L_s1'; $('#r_lease').dispatchEvent(new Event('change',{bubbles:true}))");
   check('改回 101：又可以轉成 103', opts45().includes('轉成 103 合約的押金') && !w.document.querySelector('#r_depToBox').hidden);
+
+  console.log('\n【46】收款勾選要沖哪幾筆、重新沖帳、催繳扣掉未沖銷收款、提醒時間');
+  w=await fresh(); w.confirm=()=>true; w.eval("openAccount('s1')");
+  const chks=()=>[...w.document.querySelectorAll('.pay-alloc .p_chk')];
+  check('收款視窗列出還沒收齊的應收（含押金），預設照金額（尚欠）從最舊的依序勾好', chks().length>0 && chks()[0].checked && txt(w,'#p_allocSum').includes('沖帳合計 $8,175'), txt(w,'#p_allocSum'));
+  w.eval("document.querySelectorAll('.pay-alloc .p_chk').forEach(c=>{ if(c.checked){ c.checked=false; c.dispatchEvent(new Event('change',{bubbles:true})); } }); $('#p_amount').value='3000'; click('[data-act=\"addPayment\"]')");
+  const pid46=w.eval("data.payments[data.payments.length-1].id");
+  check('都不勾 → 3,000 全部留著當未沖銷收款（尚欠照樣少 3,000）', w.eval(`creditOf(${T})`)===3000 && w.eval(`data.allocations.filter(a=>a.paymentId==='${pid46}').length`)===0 && bal(w)===5175, bal(w));
+  check('帳款視窗提示有未沖銷收款；收款紀錄寫「還沒沖任何應收」', txt(w,'#modalBox').includes('有未沖銷收款 $3,000') && txt(w,'#modalBox').includes('還沒沖任何應收'));
+  w.eval(`openPayAlloc('${pid46}','s1')`);
+  const firstId46=w.eval("document.querySelector('.pay-alloc .p_chk').dataset.charge"), firstLeft46=w.eval("Number(document.querySelector('.pay-alloc .p_use').dataset.left)");
+  w.eval("const c=document.querySelector('.pay-alloc .p_chk'); c.checked=true; c.dispatchEvent(new Event('change',{bubbles:true})); click('[data-act=\"savePayAlloc\"]')");
+  check('重新沖帳：勾最舊的一筆 → 沖到那筆，剩下的還是未沖銷', w.eval(`JSON.stringify(data.allocations.filter(a=>a.paymentId==='${pid46}').map(a=>[a.chargeId,a.amount]))`)===JSON.stringify([[firstId46,Math.min(3000,firstLeft46)]]) && w.eval(`creditOf(${T})`)===3000-Math.min(3000,firstLeft46), w.eval(`JSON.stringify(data.allocations.filter(a=>a.paymentId==='${pid46}'))`));
+  w.eval("openAccount('s1'); $('#p_amount').value='1000'; const u=document.querySelector('.pay-alloc .p_use'); u.value='5000'; u.dispatchEvent(new Event('change',{bubbles:true}));"); w.__alerts.length=0; w.eval("click('[data-act=\"addPayment\"]')");
+  check('勾選的沖帳超過收款金額 → 擋下', w.__alerts.some(a=>a.includes('超過收款金額')||a.includes('最多沖')), w.__alerts[0]);
+  // 催繳扣掉未沖銷收款
+  w=await fresh(); const od46=w.eval(`JSON.stringify(remindersOf(${T},accountOf(${T})).overdue||null)`), odT=od46!=='null'?JSON.parse(od46).total:0;
+  check('一開始：王小明有逾期（催繳）', odT>0, odT);
+  w.eval(`recordPayment({id:'pc46',tenantId:'s1',date:'2026-12-06',amount:1000,method:'轉帳'},[]); save()`);
+  const r46=JSON.parse(w.eval(`JSON.stringify(remindersOf(${T},accountOf(${T})).overdue)`));
+  check('收了 1,000 還沒沖 → 催繳金額扣掉 1,000，訊息寫「已收到的 $1,000（已扣除）」', r46.total===odT-1000 && w.eval(`buildMessage(${T},'overdue',remindersOf(${T},accountOf(${T})).overdue)`).includes('已收到的 $1,000（已扣除）'), r46.total);
+  w.eval(`recordPayment({id:'pc46b',tenantId:'s1',date:'2026-12-06',amount:${odT},method:'轉帳'},[]); save(); currentPage='account'; render()`);
+  check('未沖銷收款夠付清逾期 → 不催繳，卡片標「有未沖銷收款待處理」', !w.eval(`remindersOf(${T},accountOf(${T})).overdue`) && txt(w,'#view').includes('有未沖銷收款待處理'));
+  // 提醒時間（reminded_at）取代 msgRead
+  w=await fresh(); w.eval("currentPage='account'; render()");
+  check('打開提醒前：催繳是未讀', w.eval(`unreadOf(${T},remindersOf(${T},accountOf(${T})))`).includes('overdue'));
+  w.eval("openMessage('s1','overdue')");
+  check('打開提醒 → 那幾筆應收記下提醒時間、不再是未讀；不用 msgRead', w.eval(`remindersOf(${T},accountOf(${T})).overdue.items.every(i=>data.charges.find(c=>c.id===i.chargeId).remindedAt)`) && !w.eval(`unreadOf(${T},remindersOf(${T},accountOf(${T})))`).includes('overdue') && w.eval('data.msgRead')===undefined);
+  w.eval(`(()=>{ const i=remindersOf(${T},accountOf(${T})).overdue.items[0]; data.charges.find(c=>c.id===i.chargeId).remindedAt=new Date(i.due+'T09:00:00').toISOString(); })()`);
+  check('只在應收日當天（以前）提醒過 → 過期後催繳又是未讀', w.eval(`unreadOf(${T},remindersOf(${T},accountOf(${T})))`).includes('overdue'));
 
   if(process.argv[2]){
     console.log('\n【8】舊資料轉換（合約欄位在房客身上的舊版）');

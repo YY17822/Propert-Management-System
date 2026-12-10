@@ -1,8 +1,6 @@
 /* =========================================================
    帳款分頁：應收、收款、退款、合約已結束待結清、尚未入住、解約
    ========================================================= */
-// 押金：先找還沒收齊的那份合約；都收齊了就找還沒退的
-const pendingDeposit = a => a.items.find(i => i.deposit && !i.refunded && i.covered < i.amount) || a.items.find(i => i.deposit && !i.refunded) || null;
 // 💬 按鈕：有未讀提醒就顯示紅點（催繳）或橘點（即將到期）
 function msgButton(t, acc){
   const rem = remindersOf(t, acc), unread = unreadOf(t, rem);
@@ -36,6 +34,7 @@ function renderAccount(){
     if(arrears > 0) status += `<span class="chip owe" style="${status ? 'margin-left:4px' : ''}">前期欠 ${money(arrears)}</span>`;   // 不只看本月：前期還欠就標出來
     const pend = pendingOf(t).length;                                // 合約變更後，已收款的應收沒跟著改 → 等使用者決定
     if(pend) status += `<span class="chip part" style="${status ? 'margin-left:4px' : ''}" title="已收款的應收，合約變更後沒有自動跟著改，點帳款明細決定">合約變更待確認 ${pend}</span>`;
+    if(remindersOf(t, a).creditPending) status += `<span class="chip part" style="${status ? 'margin-left:4px' : ''}" title="收了錢、還沒沖到應收，夠付清逾期的款項，所以不催繳">有未沖銷收款待處理</span>`;
 
     const lines = mItems.map((i,k) => `
       <tr><td>${k===0 || mItems[k-1].due !== i.due ? i.due.slice(5).replace('-','/') : ''}</td><td>${i.type}</td>
@@ -503,8 +502,8 @@ function openAccount_(id, lid){
       <td>${i.period && i.period.partial ? `<button class="btn sm" data-act="editRentAmt" data-id="${t.id}" data-key="${esc(i.period.key)}">調整金額</button>` : ''}
         ${i.due > now && i.covered < i.amount ? '<span class="small muted">未到期</span>' : ''}</td></tr>`; }).join('');
   const payRows = a.pays.map(p => `
-    <tr><td>${esc(p.date)}</td><td class="num">${money(p.amount)}${(d => d ? `<div class="small muted">含押金 ${money(d)}</div>` : '')(allocatedFrom({ paymentId: p.id }, true))}</td><td>${esc(p.method)}</td><td class="desc">${show(p.note)}</td>
-      <td><button class="btn sm" data-act="editPayDeposit" data-id="${p.id}" data-tenant="${t.id}">押金</button>
+    <tr><td>${esc(p.date)}</td><td class="num">${money(p.amount)}</td><td>${esc(p.method)}</td><td class="desc">${show(p.note)}${payAllocText(t, p)}</td>
+      <td><button class="btn sm" data-act="editPayAlloc" data-id="${p.id}" data-tenant="${t.id}">沖帳</button>
         <button class="btn sm danger" data-act="deletePayment" data-id="${p.id}" data-tenant="${t.id}">刪除</button></td></tr>`).join('');
   openModal(`
     <h3>${(r => r === '車庫' ? '🚗 車庫' : '🚪 ' + esc(r || '—'))(lastRoomOf(t))}　${esc(t.name)} 的帳款${t.roomId ? '' : `<span class="tag">${esc(STATE_TAG[tenantState(t)] || '')}</span>`}</h3>
@@ -518,11 +517,10 @@ function openAccount_(id, lid){
     <div class="form pay-form">
       <label>收款日期<input type="date" id="p_date" value="${today()}" max="${today()}"></label>
       <label>金額<input type="number" min="0" id="p_amount" value="${a.balance > 0 ? a.balance : ''}"></label>
-      ${(dep => dep ? `<label>其中押金${a.items.filter(i => i.deposit).length > 1 && leaseById(dep.leaseId) ? `（${esc(leaseById(dep.leaseId).roomId || '')} 合約）` : ''}<input type="number" min="0" id="p_deposit" value="" placeholder="這筆有含押金才填" data-lease="${dep.leaseId}">
-        <span class="small muted">押金 ${money(dep.amount)}，已收 ${money(dep.covered)}${dep.amount > dep.covered ? `，還差 ${money(dep.amount - dep.covered)}` : ' ✓'}</span></label>` : '')(pendingDeposit(a))}
       <label>方式<select id="p_method">${PAY_METHODS.map(m=>`<option>${m}</option>`).join('')}</select></label>
       <label>備註<input id="p_note" placeholder="例如：轉帳末五碼"></label>
     </div>
+    ${payAllocTable(t)}
     <div style="display:flex;justify-content:flex-end;margin-top:10px">
       <button class="btn primary sm" data-act="addPayment" data-id="${t.id}">＋ 記錄收款</button></div>
 
@@ -542,48 +540,104 @@ function openAccount_(id, lid){
 
     <div class="form-actions"><button class="btn" data-act="closeModal">關閉</button></div>`, true);
   updateRefundForm();
+  payTouched = false; payInOrder();                    // 預設：依序沖銷（可以再改）
+}
+// ---------- 收款沖帳：勾選這筆要沖哪幾筆應收（含押金）；沒勾的錢留著當未沖銷收款 ----------
+let payTouched = false;                                  // 使用者自己勾過、改過金額 → 改收款金額時不再自動依序沖銷
+function payAllocTable(t, mine = {}){
+  const rows = payTargets(t, mine);
+  if(!rows.length) return '<div class="small muted" style="margin-top:8px">目前沒有還沒收齊的應收，這筆會留著當未沖銷收款（預收）。</div>';
+  return `
+    <div class="pay-alloc-h small" style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:8px">
+      <span>這筆要沖哪幾筆應收（沒勾的錢留著當未沖銷收款）</span><button class="btn sm" data-act="payInOrder">依序沖銷</button></div>
+    <div class="tbl-wrap"><table class="mtable pay-alloc"><thead><tr><th></th><th>應收日</th><th>項目</th><th>說明</th><th class="num">未收</th><th class="num">這筆沖</th></tr></thead><tbody>
+    ${rows.map(x => `<tr class="${x.i.due > today() ? 'future' : ''}"><td><input type="checkbox" class="p_chk" data-charge="${esc(x.id)}" ${mine[x.id] ? 'checked' : ''}></td>
+      <td>${esc(x.i.due)}</td><td>${esc(x.i.type)}</td><td class="desc">${esc(x.i.desc)}</td><td class="num">${money(x.left)}</td>
+      <td class="num"><input type="number" min="0" class="p_use" data-charge="${esc(x.id)}" data-left="${x.left}" data-what="${esc(x.i.type + ' ' + x.i.due)}" value="${mine[x.id] || ''}" style="width:96px"></td></tr>`).join('')}
+    </tbody></table></div>
+    <div id="p_allocSum" class="small muted" style="margin-top:4px"></div>`;
+}
+const payRowsUI = () => [...document.querySelectorAll('.p_use')].map(u => ({ u, c: u.closest('tr').querySelector('.p_chk'), left: Number(u.dataset.left) || 0 }));
+// 依序沖銷：照收款金額，從最前面（最舊）的應收開始勾
+function payInOrder(){
+  if(!$('#p_amount')) return;
+  let m = Number($('#p_amount').value) || 0;
+  payRowsUI().forEach(r => { const use = Math.max(0, Math.min(r.left, m)); m -= use; r.c.checked = use > 0; r.u.value = use > 0 ? use : ''; });
+  updatePayAlloc();
+}
+function updatePayAlloc(){
+  const box = $('#p_allocSum'); if(!box) return;
+  const amt = Number($('#p_amount').value) || 0, sum = payRowsUI().filter(r => r.c.checked).reduce((a, r) => a + (Number(r.u.value) || 0), 0);
+  box.innerHTML = sum > amt ? `<span class="warn">勾選的沖帳合計 ${money(sum)} 超過收款金額 ${money(amt)}</span>`
+    : `沖帳合計 ${money(sum)}${amt - sum > 0 ? `・<b>未沖銷 ${money(amt - sum)}</b>（留著當預收，之後可以再沖或退還）` : ''}`;
+}
+// 勾一筆：沒填金額就填「這筆還沒收的」和「收款還沒分配的」比較少的那個；取消勾選就清掉
+function payAllocChanged(el){
+  payTouched = true;
+  const r = payRowsUI().find(x => x.u === el || x.c === el); if(!r) return;
+  if(el === r.c){
+    if(r.c.checked && !(Number(r.u.value) > 0)){
+      const amt = Number($('#p_amount').value) || 0, used = payRowsUI().filter(x => x !== r && x.c.checked).reduce((a, x) => a + (Number(x.u.value) || 0), 0);
+      r.u.value = Math.max(0, Math.min(r.left, amt - used)) || r.left;
+    }
+    if(!r.c.checked) r.u.value = '';
+  } else r.c.checked = Number(r.u.value) > 0;
+  updatePayAlloc();
+}
+// 讀勾選的沖帳；不合理時提示並回傳 null
+function readPayPicks(amount){
+  const picks = [];
+  for(const r of payRowsUI()){
+    if(!r.c.checked) continue;
+    const use = Number(r.u.value) || 0;
+    if(use < 0){ alert('沖帳金額不能是負數'); return null; }
+    if(use > r.left){ alert(`「${r.u.dataset.what}」還沒收的只有 ${money(r.left)}，最多沖 ${money(r.left)}。`); return null; }
+    if(use > 0) picks.push({ chargeId: r.u.dataset.charge, amount: use });
+  }
+  const sum = picks.reduce((a, x) => a + x.amount, 0);
+  if(sum > amount){ alert(`勾選的沖帳合計 ${money(sum)} 超過收款金額 ${money(amount)}，請調整。`); return null; }
+  return picks;
 }
 function addPayment(id){
   const date = $('#p_date').value, amount = $('#p_amount').value;
   if(!date){ alert('請選擇收款日期'); return; }
   if(date > today()){ alert('收款日期不能晚於今天：錢收到那天再記。'); return; }
   if(amount === '' || Number(amount) <= 0){ alert('請輸入收款金額'); return; }
-  const depBox = $('#p_deposit'), depRaw = depBox ? depBox.value.trim() : '';
-  // 押金還沒收齊、這次又沒填「其中押金」→ 先問清楚，避免押金和房租混在一起
-  if(depBox && depRaw === ''){
-    const t = data.tenants.find(x => x.id === id), di = pendingDeposit(accountOf(t));
-    const short = di ? di.amount - di.covered : 0;
-    if(short > 0 && !confirm(`押金還差 ${money(short)} 沒收齊，這筆 ${money(amount)} 沒有填「其中押金」。\n\n`
-        + `按「確定」：這筆全部算房租、水電費等，押金之後再收\n按「取消」：回去填「其中押金」`)){ depBox.focus(); return; }
-  }
-  const dep = Number(depRaw) || 0;
-  if(dep < 0 || dep > Number(amount)){ alert('「其中押金」不能超過收款金額'); return; }
-  const t = data.tenants.find(x => x.id === id), lid = dep && depBox ? depBox.dataset.lease : '';
-  if(dep){                                                 // 「其中押金」超過還沒收的押金 → 不存
-    const di = accountOf(t).items.find(i => i.deposit && !i.refunded && i.leaseId === lid), open = di ? di.amount - di.covered : 0;
-    if(dep > open){ alert(open ? `押金只差 ${money(open)} 還沒收，「其中押金」最多填 ${money(open)}。\n\n其餘的錢請算在一般收款（房租、水電費等）。` : '押金已經收齊（或這份合約沒有押金），「其中押金」請填 0。'); return; }
-  }
+  if(!payTouched) payInOrder();                          // 沒自己勾過：照收款金額依序沖銷
+  const picks = readPayPicks(Number(amount)); if(!picks) return;
+  const left = Number(amount) - picks.reduce((a, x) => a + x.amount, 0);
+  if(!picks.length && !confirm(`這筆 ${money(amount)} 沒有沖任何應收，會留著當未沖銷收款。\n\n之後可以在帳款按「依序沖銷」，或在收款紀錄按「沖帳」再指定。確定嗎？`)) return;
   const rec = { id:'p'+Date.now(), tenantId:id, date, amount:Number(amount), method:$('#p_method').value, note:$('#p_note').value.trim() };
-  if(lid) rec.leaseId = lid;                               // 押金屬於哪一份合約
-  recordPayment(rec, dep);                                 // 沖帳：其中押金沖那份合約的押金，其餘依序沖還沒收齊的應收
+  const dep = picks.find(x => x.chargeId.startsWith('c:dep|'));
+  if(dep) rec.leaseId = dep.chargeId.slice('c:dep|'.length);   // 有沖押金：記下是哪一份合約的押金
+  recordPayment(rec, picks);                               // 沒沖掉的 left 留著當未沖銷收款（帳款視窗上方會提示）
   save(); render(); openAccount(id);
 }
-// 修改一筆收款裡「其中押金」的金額（例如舊資料自動當成押金，其實是房租）：這筆收款的沖帳重新沖
-function editPayDeposit(pid, tid){
-  const p = data.payments.find(x => x.id === pid), t = data.tenants.find(x => x.id === tid), src = { paymentId: pid };
-  const cur = allocatedFrom(src, true);
-  const v = prompt(`${p.date} 收款 ${money(p.amount)}，其中押金多少？（其餘沖房租、水電費）`, cur);
-  if(v === null) return;
-  const n = Number(v);
-  if(!(n >= 0) || n > p.amount){ alert('金額要在 0 和收款金額之間'); return; }
-  const a = accountOf(t), di = a.items.find(i => i.deposit && !i.refunded && i.leaseId === p.leaseId) || pendingDeposit(a);
-  const lid = di && !di.refunded ? di.leaseId : '';
-  const mine = lid ? (data.allocations || []).filter(x => x.paymentId === pid && x.chargeId === chargeRowId('dep|' + lid)).reduce((s, x) => s + x.amount, 0) : 0;
-  const open = di && !di.refunded ? di.amount - di.covered + mine : 0;   // 這筆原本沖到押金的可以重新算
-  if(n > open){ alert(open ? `這筆最多只能算 ${money(open)} 押金（押金已經收齊的部分不能重複算）。` : '押金已經收齊（或這份合約沒有押金），這筆的「其中押金」只能是 0。'); return; }
-  dropAllocs(src);
-  if(n){ p.leaseId = lid; addAlloc(chargeRowId('dep|' + lid), src, n); }
-  allocateInOrder(t, src, p.amount - n);
+// 收款紀錄的說明：這筆沖了哪幾筆、還有多少沒沖
+function payAllocText(t, p){
+  const L = ledgerFor(t), name = new Map(L.charges.map((c, k) => [c.id, `${L.items[k].type} ${md(L.items[k].due)}`]));
+  const mine = (data.allocations || []).filter(a => a.paymentId === p.id);
+  const used = mine.reduce((a, x) => a + x.amount, 0);
+  return `<div class="small muted">${mine.length ? '沖：' + mine.map(a => `${esc(name.get(a.chargeId) || '已刪除的應收')} ${money(a.amount)}`).join('、') : '還沒沖任何應收'}${p.amount - used > 0 && mine.length ? `・未沖銷 ${money(p.amount - used)}` : ''}</div>`;
+}
+// 重新沖帳：一筆收款要沖哪幾筆（這筆原本沖的可以重新分配）
+function openPayAlloc(pid, tid){
+  const p = data.payments.find(x => x.id === pid), t = data.tenants.find(x => x.id === tid), mine = {};
+  (data.allocations || []).filter(a => a.paymentId === pid).forEach(a => { mine[a.chargeId] = (mine[a.chargeId] || 0) + a.amount; });
+  openModal(`
+    <h3>重新沖帳：${esc(t.name)} ${esc(p.date)} 收款 ${money(p.amount)}</h3>
+    <input type="hidden" id="p_amount" value="${p.amount}">
+    ${payAllocTable(t, mine)}
+    <div class="form-actions"><button class="btn" data-act="openAccount" data-id="${tid}">返回</button>
+      <button class="btn primary" data-act="savePayAlloc" data-id="${pid}" data-tenant="${tid}">存檔</button></div>`);
+  payTouched = true; updatePayAlloc();                   // 照原本的沖帳顯示；按「依序沖銷」才重新依序
+}
+function savePayAlloc(pid, tid){
+  const p = data.payments.find(x => x.id === pid), picks = readPayPicks(p.amount); if(!picks) return;
+  if(!picks.length && !confirm(`這筆 ${money(p.amount)} 不沖任何應收，會全部留著當未沖銷收款。確定嗎？`)) return;
+  reallocatePayment(pid, picks);
+  const dep = picks.find(x => x.chargeId.startsWith('c:dep|'));
+  if(dep) p.leaseId = dep.chargeId.slice('c:dep|'.length);
   save(); render(); openAccount(tid);
 }
 function deletePayment(pid, tid){

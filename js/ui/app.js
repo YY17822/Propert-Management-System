@@ -51,7 +51,9 @@ const ACTIONS = {
   deleteTenant: el => deleteTenant(el.dataset.id),
   archiveTenant:el => archiveTenant(el.dataset.id),
   openRates:    el => openRates(el.dataset.id),
-  editPayDeposit: el => editPayDeposit(el.dataset.id, el.dataset.tenant),
+  editPayAlloc: el => openPayAlloc(el.dataset.id, el.dataset.tenant),
+  savePayAlloc: el => savePayAlloc(el.dataset.id, el.dataset.tenant),
+  payInOrder:   () => { payTouched = true; payInOrder(); },
   editMoveIn:   el => openEditMoveIn(el.dataset.sid),
   saveMoveIn:   el => saveMoveIn(el.dataset.sid),
   editRentAmt:  el => openRentAdjust(el.dataset.id, el.dataset.key),
@@ -185,6 +187,8 @@ $('#tabs').addEventListener('wheel', e => {
 document.addEventListener('change', e => {
   if(blockedInput(e.target)){ render(); return; }   // 唯讀、暫停：不接受修改，畫面還原
   if(e.target.id === 'miscInput'){ uploadMisc(e.target.files); return; }
+  if(e.target.classList && (e.target.classList.contains('p_chk') || e.target.classList.contains('p_use'))){ payAllocChanged(e.target); return; }   // 收款沖帳：勾選、改金額
+  if(e.target.id === 'p_amount'){ if(!payTouched) payInOrder(); else updatePayAlloc(); return; }
   if(e.target.id === 'restoreFile'){ const f = e.target.files[0]; e.target.value = ''; readRestoreFile(f); return; }
   if(e.target.id === 'miscCompress'){ data.settings.miscCompress = e.target.checked; save(); return; }
   if(e.target.id === 'c_file' && e.target.files[0] && !$('#c_title').value.trim()){ $('#c_title').value = e.target.files[0].name.replace(/\.[^.]+$/, ''); }

@@ -6,6 +6,7 @@
 //      改成新的 → 拿掉，沖帳一起拿掉，錢變成未沖銷收款（帳款淨額不變）
 //   4. 刪掉收款 → 它的沖帳一起拿掉；沖帳都指向存在的應收、收款
 //   5. 退還多收的錢超過未沖銷收款 → 從最後沖的收回
+//   6. 舊資料的提醒已讀（msgRead）→ 那幾筆應收的上次提醒時間（reminded_at），轉完拿掉 msgRead
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ROOT = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
@@ -86,6 +87,18 @@ check('不夠的 2,000 從最後一期收回', run(`A().items.filter(i => !i.dep
   && run(`A().items.find(i => i.due === '${lastDue}' && !i.deposit && i.covered < i.amount) !== undefined`));
 check('沖帳都指向存在的應收、收款', run('fk()'));
 check('存成資料表符合規格', run('validateAll(toTables(JSON.parse(JSON.stringify(data)))).length') === 0, run('validateAll(toTables(JSON.parse(JSON.stringify(data)))).slice(0,2).join("；")'));
+
+console.log('\n【6】舊資料的提醒已讀（msgRead）→ 應收的上次提醒時間');
+run(`data = normalizeData(fromTables(JSON.parse(JSON.stringify(toTables(migrateLeases(migratePayDeposit(migrateStays(buildSample()))))))))`);
+const od6 = run(`JSON.stringify(remindersOf(T(), A()).overdue || null)`);
+check('範例資料：王小明有催繳', od6 !== 'null');
+run(`data.charges.forEach(c => { delete c.remindedAt; });
+  data.msgRead = { s1: [reminderKeyV1('overdue', remindersOf(T(), A()).overdue)], s2: ['overdue|不會對上的舊內容'] }; migrateMsgRead(data)`);
+check('看過的催繳 → 那幾筆應收記下提醒時間、不再是未讀', run(`remindersOf(T(), A()).overdue.items.every(i => data.charges.find(c => c.id === i.chargeId).remindedAt)`)
+  && !run(`unreadOf(T(), remindersOf(T(), A())).includes('overdue')`));
+check('對不上的（內容已經變了）→ 不記，照樣未讀', run(`(() => { const t = data.tenants.find(x => x.id === 's2'), r = remindersOf(t, accountOf(t)); return !r.overdue || unreadOf(t, r).includes('overdue'); })()`));
+check('轉完拿掉 msgRead；存成資料表符合規格、legacy_docs 沒有 msgRead', run('data.msgRead') === undefined
+  && run(`(() => { const tb = toTables(JSON.parse(JSON.stringify(data))); return validateAll(tb).length === 0 && !tb.legacy_docs.some(r => r.id === 'msgRead'); })()`));
 
 console.log(fail ? `\n有 ${fail} 項失敗` : '\n全部通過');
 process.exit(fail ? 1 : 0);

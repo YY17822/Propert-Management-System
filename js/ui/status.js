@@ -7,7 +7,7 @@
 
 // 會改動資料的按鈕（唯讀、暫停時變灰、按了沒作用）
 const WRITE_ACTS = new Set(('newNote saveNote deleteNote editNote pickNoteColor newContract editContract saveContract editMisc saveMisc deleteStored '
-  + 'newTenant editTenant saveTenant deleteTenant archiveTenant doArchiveTenant restoreTenant addRate deleteRate editPayDeposit '
+  + 'newTenant editTenant saveTenant deleteTenant archiveTenant doArchiveTenant restoreTenant addRate deleteRate editPayAlloc savePayAlloc payInOrder settleCredit applyPending applyAllPending keepPending '
   + 'editMoveIn saveMoveIn editRentAmt saveRentAmt rentAmtFill terminateLease doTerminateLease undoTerminateLease completeLease undoCompleteLease renewLease doRenewLease correctLease doCorrectLease signLease doSignLease '
   + 'newEquip editEquip saveEquip scrapEquip doScrap unscrapEquip deleteEquip newMaint editMaint saveMaint deleteMaint paidAll '
   + 'saveAsTemplate newTemplate editTemplate saveTemplate deleteTemplate useTemplate '
@@ -17,7 +17,7 @@ const WRITE_ACTS = new Set(('newNote saveNote deleteNote editNote pickNoteColor 
   + 'pickTenant putInRoom pickForRoom removeFromRoom doRemoveFromRoom fixMoveOut saveFixMoveOut '
   + 'addRefund deleteRefund addPayment deletePayment addReading deleteReading editReading saveReading openSwap editSwap saveSwap loadSample').split(' '));
 // 會改動資料的輸入欄位
-const WRITE_INPUTS = '[data-chg],[data-set],[data-clear],[data-bank],#miscInput,#miscCompress,#newBillType,#newOpexType,[id^="mv_"],[id^="md_"],#p_amount,#p_deposit,#p_date,#p_note';
+const WRITE_INPUTS = '[data-chg],[data-set],[data-clear],[data-bank],#miscInput,#miscCompress,#newBillType,#newOpexType,[id^="mv_"],[id^="md_"],#p_amount,#p_date,#p_note,.p_chk,.p_use';
 
 const writeBlocked = () => !canWrite() || !!StoreState.conflict;
 const brokenLabels = () => StoreState.broken.map(b => b.label).join('、');
