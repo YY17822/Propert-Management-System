@@ -10,7 +10,8 @@
    第 2 階段起，記憶體裡的格式也逐步改成跟資料表一樣的分法（upgradeShape）：
      支出合併（data.expenses）、租約調價／續約／更正（data.leaseRateChanges、data.leaseEvents）、
      物件、房間、銀行帳戶（data.properties、data.rooms、data.bankAccounts）
-   還沒用到的新表（應收、沖帳、使用者、異動紀錄）放在 data.v2。
+   第 3 階段：應收明細、沖帳（data.charges、data.allocations）
+   還沒用到的新表（使用者、異動紀錄）放在 data.v2。
    ========================================================= */
 const DEFAULT_PROPERTY = 'P1', DEFAULT_ACCOUNT = 'BA1';
 const roomRowId = code => 'room:' + code;   // 預設房間的編號
@@ -32,7 +33,11 @@ function ensureCore(d){
       kind: code === '車庫' ? 'garage' : code === '公共區域' ? 'common' : 'suite', sortOrder: i + 1, active: true }));
   if(!Array.isArray(d.bankAccounts) || !d.bankAccounts.length)
     d.bankAccounts = [{ id: DEFAULT_ACCOUNT, name: '收租帳戶', active: true }];
-  ['charges', 'payment_allocations', 'members', 'audit_log'].forEach(t => { if(!Array.isArray(v[t])) v[t] = []; });
+  // 應收明細、沖帳（第 3 階段起在 data.charges、data.allocations；以前放在 data.v2，一直是空的）
+  if(!Array.isArray(d.charges)) d.charges = [];
+  if(!Array.isArray(d.allocations)) d.allocations = [];
+  delete v.charges; delete v.payment_allocations;
+  ['members', 'audit_log'].forEach(t => { if(!Array.isArray(v[t])) v[t] = []; });
   const P = d.properties[0], A = d.bankAccounts.find(a => a.id === P.receivingAccountId) || d.bankAccounts[0];
   const s = d.settings || {};
   [['bankName', 'bankName'], ['bankAccount', 'accountNo'], ['bankHolder', 'holder']].forEach(([o, n]) => {
@@ -148,6 +153,11 @@ const SPEC = {
   properties:   [['name','name','t'],['address','address','t'],['receiving_account_id','receivingAccountId','ref'],['note','note','t']],
   rooms:        [['property_id','propertyId','ref'],['code','code','t'],['kind','kind','t'],['sort_order','sortOrder','n'],['default_rent','defaultRent','n'],
                  ['active','active','b'],['note','note','t']],
+  charges:      [['gen_key','genKey','t'],['lease_id','leaseId','ref'],['tenant_id','tenantId','ref'],['room_id','roomId','r'],['kind','kind','t'],
+                 ['period_from','periodFrom','d'],['period_to','periodTo','d'],['due_date','dueDate','d'],['amount','amount','n'],
+                 ['original_amount','originalAmount','n'],['adjust_note','adjustNote','t'],['meter_reading_id','meterReadingId','ref'],
+                 ['usage','usage','n'],['rate','rate','n'],['reminded_at','remindedAt','t'],['description','description','t']],
+  allocations:  [['payment_id','paymentId','ref'],['refund_id','refundId','ref'],['charge_id','chargeId','ref'],['amount','amount','n']],
   bankAccounts: [['name','name','t'],['bank_name','bankName','t'],['account_no','accountNo','t'],['holder','holder','t'],
                  ['opening_date','openingDate','d'],['opening_balance','openingBalance','n'],['active','active','b']]
 };
@@ -192,7 +202,7 @@ const CLEARED_TABLES = ['payments', 'refunds', 'expenses', 'equipment', 'bank_ad
 // 舊格式裡由上面處理掉的頂層欄位；其他頂層欄位（提醒已讀、轉換版本…）放 legacy_docs
 const HANDLED_KEYS = ['tenants','leases','leaseRateChanges','leaseEvents','stays','payments','refunds','expenses','expenseTemplates',
   'equipment','bankAdj','recons','notes','contracts','misc','meters','waterMeters','settings','bank','reconCleared','v2',
-  'properties','rooms','bankAccounts'];
+  'properties','rooms','bankAccounts','charges','allocations'];
 
 function modelCtx(rooms){
   const byCode = new Map(), byId = new Map();
@@ -213,7 +223,9 @@ function toTables(d){
   tb.properties = d.properties.map(x => packRow(SPEC.properties, x, ctx));
   tb.rooms = d.rooms.map(x => packRow(SPEC.rooms, x, ctx));
   tb.bank_accounts = d.bankAccounts.map(x => packRow(SPEC.bankAccounts, x, ctx));
-  ['charges', 'payment_allocations', 'members', 'audit_log'].forEach(t => tb[t] = d.v2[t].map(r => ({ ...r })));
+  ['members', 'audit_log'].forEach(t => tb[t] = d.v2[t].map(r => ({ ...r })));
+  tb.charges = d.charges.map(x => packRow(SPEC.charges, x, ctx, prop));
+  tb.payment_allocations = d.allocations.map(x => packRow(SPEC.allocations, x, ctx));
   // 設定（每一棟一筆；收款帳號在銀行帳戶）
   {
     const s = d.settings || {};
@@ -275,7 +287,7 @@ function toTables(d){
 function fromTables(tb){
   const T = t => (tb[t] || []).filter(r => !r.deleted_at);
   const ctx = modelCtx(T('rooms'));
-  const d = { v2: { charges: T('charges'), payment_allocations: T('payment_allocations'), members: T('members'), audit_log: tb.audit_log || [] } };
+  const d = { v2: { members: T('members'), audit_log: tb.audit_log || [] } };
   // 物件、房間、銀行帳戶（第 1 階段存的銀行帳戶 legacy.bank 是當時舊格式的期初，已經不用）
   d.properties = T('properties').map(r => unpackRow(SPEC.properties, r, ctx));
   d.rooms = T('rooms').map(r => unpackRow(SPEC.rooms, r, ctx));
@@ -313,6 +325,8 @@ function fromTables(tb){
       readings: (readingsOf.get(r.id) || []).map(x => applyStash({ id: x.id.slice(r.id.length + 1), ...mapFrom(SPEC.readings, x, ctx), ...(x.is_swap ? { swap: true } : {}) }, x.legacy)) }, st);
     (r.kind === 'water' ? d.waterMeters : d.meters)[code] = m;
   });
+  d.charges = T('charges').map(r => unpackRow(SPEC.charges, r, ctx));
+  d.allocations = T('payment_allocations').map(r => unpackRow(SPEC.allocations, r, ctx));
   d.payments = T('payments').map(r => note(r, unpackRow(SPEC.payments, r, ctx)));
   d.refunds = T('refunds').map(r => note(r, unpackRow(SPEC.refunds, r, ctx)));
   d.expenses = T('expenses').map(r => note(r, unpackRow(SPEC[EXPENSE_SPEC[r.category] || 'maintenance'], r, ctx)));
