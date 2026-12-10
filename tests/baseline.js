@@ -95,7 +95,8 @@ function snapshot(todayStr, datasetJson){
   const ctx = makeContext(todayStr);
   ctx.__dataset = datasetJson || null;
   // 第 3 階段起應收多了 refundId（押金扣款來自哪筆退款），只是內部標記，不影響金額：比對時不看
-  return JSON.parse(vm.runInContext(SNAPSHOT_CODE, ctx), (k, v) => k === 'refundId' ? undefined : v);
+  //   3a-4 起應收多了 chargeId（對應哪一筆存起來的應收），同樣不看
+  return JSON.parse(vm.runInContext(SNAPSHOT_CODE, ctx), (k, v) => k === 'refundId' || k === 'chargeId' ? undefined : v);
 }
 
 // 比對兩份結果，列出路徑不同的地方
@@ -114,6 +115,8 @@ function diff(a, b, p = '', out = []){
 //   node tests/baseline.js known   把目前所有的差異記成已知差異（確認過是刻意的改變才執行）
 const KNOWN_FILE = path.join(DIR, 'known.json');
 const KNOWN = fs.existsSync(KNOWN_FILE) ? JSON.parse(fs.readFileSync(KNOWN_FILE, 'utf8')) : {};
+// 刻意拿掉的欄位（不是計算結果）：3a-4 起收款不再記「其中押金」（改成沖到押金那筆的沖帳）
+const IGNORE = [/\.pays\.\d+\.deposit：基準 [^→]+ → 現在 undefined$/];
 const mode = process.argv[2] || 'check';
 const only = process.argv[3];                       // 只跑名字含這個字的測試資料
 const datasets = [['sample', null]].concat(
@@ -128,7 +131,7 @@ for(const [name, json] of datasets){
   if(mode === 'save'){ fs.writeFileSync(file, JSON.stringify(now)); continue; }
   if(mode === 'known'){ const ds = diff(JSON.parse(fs.readFileSync(file, 'utf8')), now); if(ds.length) KNOWN[name] = ds; else delete KNOWN[name]; continue; }
   const base = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const ds = diff(base, now).filter(x => !(KNOWN[name] || []).includes(x));
+  const ds = diff(base, now).filter(x => !(KNOWN[name] || []).includes(x) && !IGNORE.some(re => re.test(x)));
   if(ds.length){ bad += ds.length; console.log(`✘ ${name}：${ds.length} 處不同`); ds.slice(0, 15).forEach(x => console.log('    ' + x)); }
 }
 if(mode === 'known'){ fs.writeFileSync(KNOWN_FILE, JSON.stringify(KNOWN, null, 1)); console.log(`記下已知差異：${Object.keys(KNOWN).length} 份測試資料、${Object.values(KNOWN).reduce((a, x) => a + x.length, 0)} 處`); }

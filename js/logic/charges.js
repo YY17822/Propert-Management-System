@@ -52,17 +52,20 @@ function generateCharges(t, items){
        退押金時扣款、抵扣欠款的部分＝用那筆退款沖（押金扣款、欠款）；
        退還多收的錢（負數）先扣沒沖掉的預收，不夠才從最後沖的那幾筆收回
        → 最後沖掉的總額＝accountOf 的 left，順序也一樣，所以每一筆已收多少都不變
+   3a-4 起只在開檔時轉換一次（migrateLedger），之後收款、退款直接寫沖帳
    ========================================================= */
 const chargeRowId = key => 'c:' + key;
+// 產生器的一筆 → 應收明細的一筆（空白的欄位不放）
+function chargeRow(c){
+  const { key, ...rest } = c, row = { id: chargeRowId(key), genKey: key };
+  Object.entries(rest).forEach(([k, v]) => { if(v !== '' && v != null) row[k] = v; });
+  return row;
+}
 //   items：原本的計算（chargesOf）的結果；沒給就重新算。回傳的 charges 跟 items 一一對應（第 k 筆對第 k 筆）
 function ledgerOf(t, items){
   items = items || chargesOf_(t);
   const gen = generateCharges(t, items), f = moneyFlows(t);
-  const charges = gen.map(c => {
-    const { key, ...rest } = c, row = { id: chargeRowId(key), genKey: key };
-    Object.entries(rest).forEach(([k, v]) => { if(v !== '' && v != null) row[k] = v; });
-    return row;
-  });
+  const charges = gen.map(chargeRow);
   const alloc = new Map();                                  // 'a:應收|p:收款' → 沖帳那一筆
   const add = (chargeId, src, amt) => {
     if(!(amt > 0)) return;
@@ -107,29 +110,205 @@ function ledgerOf(t, items){
   made.forEach(x => add(queue[x.pos].id, x.src, x.amt));
   return { charges, allocations: [...alloc.values()], items };
 }
-/* ---------------------------------------------------------
-   計算讀應收和沖帳的唯一入口（第 3 階段 3a-3 起）
-   ledgerFor(t) → { charges, allocations, items, paid:{ 應收id: 沖帳合計 } }
-     items：畫面用的應收項目（chargesOf），第 k 筆對應 charges 的第 k 筆
-   3a-3：沖帳還是照目前的算法產生（ledgerOf），存檔時寫進資料表（syncLedger）
-   3a-4：改成讀存起來的應收和沖帳；收款、退款時寫沖帳
-   --------------------------------------------------------- */
+
+// 全部房客的應收和沖帳（舊資料轉換用）
+function buildLedgerOld(){
+  const charges = [], allocations = [];
+  data.tenants.forEach(t => { const x = ledgerOf(t); charges.push(...x.charges); allocations.push(...x.allocations); });
+  return { charges, allocations };
+}
+// 開檔時（normalizeData）：還沒轉過的資料，照目前的算法產生應收和沖帳，拿掉收款的「其中押金」（改成沖到押金那筆）
+//   data.ledgerV＝1：已經轉過（之後應收和沖帳就是存起來的，不再重新算沖帳）
+function migrateLedger(d){
+  if(d.ledgerV) return d;
+  const keep = data; data = d;
+  try{
+    const L = withCalcCache(buildLedgerOld);
+    d.charges = L.charges; d.allocations = L.allocations;
+    (d.payments || []).forEach(p => { delete p.deposit; });
+    d.ledgerV = 1;
+  } finally { data = keep; }
+  return d;
+}
+/* =========================================================
+   存起來的應收和沖帳（第 3 階段 3a-4 起）
+   ---------------------------------------------------------
+   應收：data.charges；沖帳：data.allocations（{ id, paymentId 或 refundId, chargeId, amount }）
+   同步（planSync）：照合約、入住、抄表、退款重新產生應收，用產生來源（genKey）跟存起來的比對
+     新的 → 加上；變了 → 更新；不再產生的 → 拿掉（已經沖過帳的也一樣：解約、續約、更正、改抄表都會先列出影響、確認後才改）
+       金額變少、沖帳超過新金額 → 多的沖帳收回（最後沖的先收回），那些錢變成未沖銷收款
+       拿掉的應收 → 沖帳一起拿掉，錢變成未沖銷收款
+     手動新增的（沒有 genKey）→ 不動
+   計算一律讀 ledgerFor(t)：存起來的應收「套用同步之後」的樣子（還沒存也一樣，試算時也看得到）；
+   存檔前 syncLedger() 把同步的結果寫進 data.charges
+   ========================================================= */
+const KIND_TYPE = { rent:'房租', deposit:'押金', deposit_deduct:'押金扣款', penalty:'違約金', elec:'電費', water:'水費', other:'其他' };
+const SYNC_FIELDS = ['kind','leaseId','tenantId','roomId','dueDate','amount','periodFrom','periodTo','meterReadingId','usage','rate','description','originalAmount'];
+// 某一筆應收沖帳的合計
+const allocsTo = id => rowsWhere('allocations', 'chargeId', id);
+const paidTo = id => allocsTo(id).reduce((a, x) => a + x.amount, 0);
+// 某份合約收到的押金（沖到押金那筆的合計）
+const depositPaidOf = lid => paidTo(chargeRowId('dep|' + lid));
+// 畫面用的應收項目：產生器的那一筆（有房租期別、抄表等資料）配上存起來的金額
+function ledgerItem(row, gi){
+  if(gi){
+    const i = { ...gi, chargeId: row.id };
+    if(i.deposit){ i.origAmount = row.amount; i.amount = i.refunded ? 0 : row.amount; }
+    else i.amount = row.amount;
+    if(!i.deposit && row.amount !== gi.amount) i.stale = { amount: gi.amount };   // 已收款、沒有跟著合約改：產生器現在算的金額
+    return i;
+  }
+  return { type: KIND_TYPE[row.kind] || '其他', kind: row.kind, leaseId: row.leaseId, roomId: row.roomId || '', due: row.dueDate,
+    amount: row.amount, chargeId: row.id, orphan: !!row.genKey,
+    desc: (row.description || '') + (row.genKey ? '（合約已變更、這筆已收款，沒有跟著拿掉）' : '') };
+}
+function planSync(t){
+  const items = chargesOf(t), gen = generateCharges(t, items);
+  const stored = rowsWhere('charges', 'tenantId', t.id), byKey = new Map();
+  stored.forEach(c => { if(c.genKey) byKey.set(c.genKey, c); });
+  const list = [], add = [], update = [], remove = [], kept = [];
+  gen.forEach((g, k) => {
+    const row = chargeRow(g), s = byKey.get(g.key);
+    if(!s){ add.push(row); list.push({ row, gi: items[k] }); return; }
+    byKey.delete(g.key);
+    if(SYNC_FIELDS.every(f => JSON.stringify(s[f]) === JSON.stringify(row[f]))){ list.push({ row: s, gi: items[k] }); return; }
+    const u = { ...s }; SYNC_FIELDS.forEach(f => { if(row[f] == null) delete u[f]; else u[f] = row[f]; });
+    update.push({ from: s, to: u }); list.push({ row: u, gi: items[k] });
+  });
+  byKey.forEach(s => remove.push(s));
+  stored.filter(c => !c.genKey).forEach(s => list.push({ row: s, gi: null }));
+  list.sort((a, b) => (a.row.dueDate < b.row.dueDate ? -1 : a.row.dueDate > b.row.dueDate ? 1 : 0));   // 依應收日（同一天照原本順序）
+  return { list, add, update, remove, kept };
+}
+// 計算讀應收和沖帳的唯一入口：{ charges, items, allocations, paid:{ 應收id: 沖帳合計 } }
+//   items 跟 charges 一一對應（第 k 筆對第 k 筆），依應收日排序
 function ledgerFor(t){
   return cached('ledger|' + t.id, () => {
-    const L = ledgerOf(t, chargesOf(t)), paid = {};
-    L.allocations.forEach(a => { paid[a.chargeId] = (paid[a.chargeId] || 0) + a.amount; });
-    return { ...L, paid };
+    const plan = planSync(t), charges = plan.list.map(x => x.row), items = plan.list.map(x => ledgerItem(x.row, x.gi));
+    const allocations = charges.flatMap(c => allocsTo(c.id)), paid = {};
+    allocations.forEach(a => { paid[a.chargeId] = (paid[a.chargeId] || 0) + a.amount; });
+    return { charges, items, allocations, paid };
   });
 }
-// 存檔前：把全部房客的應收和沖帳放進 data（存檔時跟其他資料表一樣，只寫有變動的幾筆）
+// 存檔前：同步的結果寫進 data.charges
+//   沖帳：應收拿掉了、收款／退款刪掉了 → 拿掉；沖帳合計超過應收金額（金額變少）→ 從最後一筆收回多的部分
 function syncLedger(){
   if(!data || !Array.isArray(data.tenants)) return;
-  const L = withCalcCache(buildLedger);
-  data.charges = L.charges; data.allocations = L.allocations;
+  const charges = withCalcCache(() => data.tenants.flatMap(t => ledgerFor(t).charges));
+  const amt = new Map(charges.map(c => [c.id, c.amount])), pays = new Set((data.payments || []).map(p => p.id)), refs = new Set((data.refunds || []).map(r => r.id));
+  data.charges = charges;
+  const keep = (data.allocations || []).filter(a => amt.has(a.chargeId) && (a.paymentId ? pays.has(a.paymentId) : refs.has(a.refundId)));
+  const sum = {};
+  keep.forEach(a => { sum[a.chargeId] = (sum[a.chargeId] || 0) + a.amount; });
+  for(let k = keep.length - 1; k >= 0; k--){
+    const a = keep[k], over = sum[a.chargeId] - Math.max(0, amt.get(a.chargeId));
+    if(over > 0){ const use = Math.min(a.amount, over); a.amount -= use; sum[a.chargeId] -= use; }
+  }
+  data.allocations = keep.filter(a => a.amount > 0);
 }
-// 全部房客的應收和沖帳
-function buildLedger(){
-  const charges = [], allocations = [];
-  data.tenants.forEach(t => { const x = ledgerFor(t); charges.push(...x.charges); allocations.push(...x.allocations); });
-  return { charges, allocations };
+
+// ---------- 寫沖帳 ----------
+const srcKey = src => src.paymentId ? 'p:' + src.paymentId : 'r:' + src.refundId;
+const isFrom = (a, src) => src.paymentId ? a.paymentId === src.paymentId : a.refundId === src.refundId;
+// 一筆收款（退款）沖了多少；只算沖到押金的（dep=true）
+function allocatedFrom(src, dep){
+  const isDep = id => id.startsWith('c:dep|');
+  return (data.allocations || []).filter(a => isFrom(a, src) && (dep === undefined || isDep(a.chargeId) === dep)).reduce((x, a) => x + a.amount, 0);
+}
+function addAlloc(chargeId, src, amount){
+  if(!(amount > 0) || !chargeId) return;
+  data.allocations = data.allocations || [];
+  const id = 'a:' + chargeId + '|' + srcKey(src), a = data.allocations.find(x => x.id === id);
+  if(a) a.amount += amount; else data.allocations.push({ id, ...src, chargeId, amount });
+}
+const dropAllocs = src => { data.allocations = (data.allocations || []).filter(a => !isFrom(a, src)); };
+// 還沒收齊的應收（押金除外），依沖帳順序：舊合約先、同一份合約依應收日
+function openCharges(t){
+  const L = ledgerFor(t), order = {};
+  leasesOf(t.id).forEach((l, k) => order[l.id] = k);
+  return L.items.map((i, k) => ({ i, k, id: L.charges[k].id, left: L.charges[k].amount - (L.paid[L.charges[k].id] || 0) }))
+    .filter(x => !x.i.deposit && x.left > 0)
+    .sort((a, b) => ((order[a.i.leaseId] ?? 0) - (order[b.i.leaseId] ?? 0)) || (a.k - b.k));
+}
+// 依序沖銷：用 src 的錢（最多 amount）從最前面還沒收齊的應收開始沖；回傳沒沖掉的金額
+function allocateInOrder(t, src, amount){
+  syncLedger();
+  let left = amount;
+  for(const x of openCharges(t)){
+    if(left <= 0) break;
+    const use = Math.min(x.left, left); addAlloc(x.id, src, use); left -= use;
+  }
+  return left;
+}
+// 未沖銷的錢：每一筆收款（退款）還沒沖掉的部分（依日期）
+//   收款：金額－沖帳；退押金：押金實收－實際退還－沖帳（扣款、抵扣、轉到新合約都是用這筆退款沖）
+//   退還多收的錢、其他退款：從最早的未沖銷收款扣掉
+function creditSources(t){
+  const out = [];
+  rowsWhere('payments', 'tenantId', t.id).forEach(p => out.push({ src: { paymentId: p.id }, date: p.date, left: p.amount - allocatedFrom({ paymentId: p.id }) }));
+  const refs = rowsWhere('refunds', 'tenantId', t.id);
+  refs.filter(r => r.kind === 'deposit').forEach(r => out.push({ src: { refundId: r.id }, date: r.date,
+    left: (Number(r.deposit) || 0) - (Number(r.payout) || 0) - allocatedFrom({ refundId: r.id }) }));
+  out.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  let out_ = refs.filter(r => r.kind !== 'deposit').reduce((a, r) => a + (Number(r.payout) || 0), 0);
+  out.forEach(x => { const use = Math.max(0, Math.min(x.left, out_)); x.left -= use; out_ -= use; });
+  return out.filter(x => x.left > 0.005);
+}
+const creditOf = t => creditSources(t).reduce((a, x) => a + x.left, 0);
+// 把未沖銷的錢依序沖到還沒收齊的應收（帳款視窗的「沖銷未沖銷收款」）；回傳沖了多少
+function settleCredit(t){
+  let used = 0;
+  creditSources(t).forEach(x => { used += x.left - allocateInOrder(t, x.src, x.left); });
+  return used;
+}
+// 收回沖帳（退還多收的錢、其他退款超過未沖銷的錢時）：從最後沖的那幾筆收回 amount
+function takeBack(t, amount){
+  syncLedger();
+  const L = ledgerFor(t), order = {};
+  leasesOf(t.id).forEach((l, k) => order[l.id] = k);
+  const seq = L.items.map((i, k) => ({ i, k, id: L.charges[k].id })).filter(x => !x.i.deposit)
+    .sort((a, b) => ((order[b.i.leaseId] ?? 0) - (order[a.i.leaseId] ?? 0)) || (b.k - a.k));
+  let left = amount;
+  for(const x of seq){
+    for(const a of data.allocations.filter(a => a.chargeId === x.id).reverse()){
+      if(left <= 0) break;
+      const use = Math.min(a.amount, left); a.amount -= use; left -= use;
+    }
+  }
+  data.allocations = data.allocations.filter(a => a.amount > 0);
+}
+
+// ---------- 記錄收款、退款（畫面和測試都用這兩個，沖帳一起寫好） ----------
+// 記一筆收款 rec（不含「其中押金」）：dep＝其中押金，沖 rec.leaseId 那份合約的押金；其餘依序沖還沒收齊的應收
+//   （3a-4b 改成收款視窗勾選要沖哪幾筆）
+function recordPayment(rec, dep = 0){
+  const t = data.tenants.find(x => x.id === rec.tenantId), src = { paymentId: rec.id };
+  data.payments = data.payments || [];
+  data.payments.push(rec);
+  syncLedger();
+  if(dep) addAlloc(chargeRowId('dep|' + rec.leaseId), src, dep);
+  allocateInOrder(t, src, rec.amount - dep);
+  return rec;
+}
+// 記一筆退款 rec：
+//   退押金：扣款沖「押金扣款」、抵扣沖還沒收齊的帳（依序）、轉押金沖新合約的押金（最多到還沒收的押金，多的留著當未沖銷）
+//   退還多收的錢、其他退款：未沖銷的錢不夠退時，從最後沖的那幾筆收回
+function recordRefund(rec){
+  const t = data.tenants.find(x => x.id === rec.tenantId), src = { refundId: rec.id };
+  if(rec.kind !== 'deposit'){
+    const credit = creditOf(t), amt = Number(rec.payout) || 0;
+    if(amt > credit) takeBack(t, amt - credit);
+  }
+  data.refunds = data.refunds || [];
+  data.refunds.push(rec);
+  if(rec.kind === 'deposit'){
+    syncLedger();
+    if(Number(rec.deduct)) addAlloc(chargeRowId('ded|' + rec.id), src, Number(rec.deduct));
+    if(Number(rec.offset)) allocateInOrder(t, src, Number(rec.offset));
+    if(Number(rec.transfer) && rec.transferTo){
+      const di = accountOf(t).items.find(i => i.deposit && !i.refunded && i.leaseId === rec.transferTo);
+      if(di) addAlloc(chargeRowId('dep|' + rec.transferTo), src, Math.min(Number(rec.transfer), Math.max(0, di.amount - di.covered)));
+    }
+  }
+  return rec;
 }

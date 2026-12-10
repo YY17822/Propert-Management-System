@@ -150,6 +150,7 @@ const ACTIONS = {
   accountMonth: el => { const n = Number(el.dataset.v); accountMonth = n === 0 ? today().slice(0,7) : shiftMonth(accountMonth, n); render(); },
   loadSample:   () => loadSample(),
   addPayment:   el => addPayment(el.dataset.id),
+  settleCredit: el => { const t = data.tenants.find(x => x.id === el.dataset.id); settleCredit(t); save(); render(); openAccount(t.id); },
   deletePayment:el => deletePayment(el.dataset.id, el.dataset.tenant),
   tenantView:   el => { tenantView = el.dataset.v; render(); },
   closeModal:   () => closeModal(),

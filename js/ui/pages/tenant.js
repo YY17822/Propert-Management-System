@@ -401,8 +401,8 @@ function doCorrectLease(id, lid){
   const x = overlapAfter(t, l, apply);                // 更正後和其他合約期間重疊 → 不能更正
   if(x){ alert(`不能更正：${overlapText(x, { ...l, startDate: start })}`); return; }
   if(depChanged){                                    // 押金改得比已經收的還少 → 多收的押金會變成一般收款，請用退款處理
-    const paid = (moneyFlows(t).depPaid || {})[l.id] || 0;
-    if(dep !== '' && dep < paid){ alert(`這份合約已經收了押金 ${money(paid)}，押金不能改得比這個少。\n\n如果真的多收了，請先在帳款用退款處理，或修改那筆收款的「其中押金」。`); return; }
+    const paid = depositPaidOf(l.id);
+    if(dep !== '' && dep < paid){ alert(`這份合約已經收了押金 ${money(paid)}，押金不能改得比這個少。\n\n如果真的多收了，請先在帳款用退款處理，或修改那筆收款的「押金」。`); return; }
   }
   const fixAdj = askShiftedAdjust(shiftedAdjust(t, l, apply));   // 最後一期改過自訂金額、期間變了 → 問要不要保留
   const applyAll = () => { apply(); fixAdj(l); };

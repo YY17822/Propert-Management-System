@@ -80,6 +80,7 @@ function normalizeData(d){
   migrateStays(d); migratePayDeposit(d); migrateLeases(d);   // 舊資料轉換（順序不能換：後面的要用到前面轉好的）
   migrateBillTypes(d);
   upgradeShape(d);                                             // 舊的記憶體格式 → 目前的格式（支出合併、租約調價／續約／更正拆出來）
+  if(typeof migrateLedger === 'function') migrateLedger(d);    // 第 3 階段：產生應收、沖帳（只轉一次），拿掉收款的「其中押金」
   ['meters','waterMeters'].forEach(k => { const m = d[k]['']; if(m && !(m.readings||[]).length) delete d[k]['']; });
   return d;
 }

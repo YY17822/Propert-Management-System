@@ -450,13 +450,13 @@ function addRefund(id){
     else if(bal > 0 && !confirm(`「${t.name}」目前還欠 ${money(bal)}，退款 ${money(amt)} 之後會變成尚欠 ${money(bal + amt)}。\n\n確定要退款嗎？`)) return;
     rec = { ...base, payout: amt };
   }
-  data.refunds = data.refunds || []; data.refunds.push(rec);
+  recordRefund(rec);                                       // 沖帳：扣款、抵扣、轉押金；退還多收的錢不夠時收回沖帳
   save(); render(); openAccount(id, base.leaseId);
   const box = $('.refund-box'); if(box) box.open = true;
 }
 function deleteRefund(rid, tid){
   const r = data.refunds.find(x => x.id === rid), t = data.tenants.find(x => x.id === tid);
-  const change = () => { data.refunds = data.refunds.filter(x => x.id !== rid); };
+  const change = () => { data.refunds = data.refunds.filter(x => x.id !== rid); dropAllocs({ refundId: rid }); };
   const what = Number(r.transfer) ? `轉押金（${money(r.transfer)} 轉到 ${(leaseById(r.transferTo) || {}).roomId || '新'} 合約）` : `${REFUND_KINDS[r.kind]}（${money(r.payout)}）`;
   if(!confirm(`確定刪除 ${r.date} 的${what}？` + moneyChangeText(t, change))) return;
   change();
@@ -466,7 +466,8 @@ function deleteRefund(rid, tid){
 // 刪除收款、退款前：試算帳款會怎麼變；已結清的（歷史房客、已完成的合約）另外警告
 //   change() 直接改 data.payments／data.refunds，試算完原地還原。回傳要接在確認文字後面的說明
 function moneyChangeText(t, change){
-  const keep = { payments: data.payments, refunds: data.refunds || [] }, snap = { payments: keep.payments.slice(), refunds: keep.refunds.slice() };
+  const keep = { payments: data.payments, refunds: data.refunds || [], allocations: data.allocations || [] };
+  const snap = { payments: keep.payments.slice(), refunds: keep.refunds.slice(), allocations: keep.allocations.map(a => ({ ...a })) };
   // 已完成的合約：欠款、押金有沒有退（刪掉退押金時，金額可能剛好抵銷，但押金會變回沒退）
   const done = () => leasesOf(t.id).filter(l => l.completedAt).map(l => { const m = leaseMoney(l); return m.owe + '|' + !!(m.dep && m.dep.refunded); });
   const depOpen = () => accountOf(t).items.some(i => i.deposit && !i.refunded);
@@ -474,7 +475,7 @@ function moneyChangeText(t, change){
   const before = accountOf(t).balance, netB = net(), doneB = done(), depB = depOpen();
   change();
   const after = accountOf(t).balance, netA = net(), doneA = done(), depA = depOpen();
-  ['payments', 'refunds'].forEach(k => { data[k] = keep[k]; keep[k].length = 0; snap[k].forEach(x => keep[k].push(x)); });
+  ['payments', 'refunds', 'allocations'].forEach(k => { data[k] = keep[k]; keep[k].length = 0; snap[k].forEach(x => keep[k].push(x)); });
   const bal = x => (x > 0 ? '尚欠 ' : x < 0 ? '預收 ' : '結清 ') + (x ? money(Math.abs(x)) : '');
   let txt = `\n\n帳款：${bal(before)} → ${bal(after)}`;
   const settled = (t.archived && (netA !== netB || depA !== depB)) || doneA.some((o, k) => o !== doneB[k]);
@@ -500,14 +501,16 @@ function openAccount_(id, lid){
       <td>${i.period && i.period.partial ? `<button class="btn sm" data-act="editRentAmt" data-id="${t.id}" data-key="${esc(i.period.key)}">調整金額</button>` : ''}
         ${i.due > now && i.covered < i.amount ? '<span class="small muted">未到期</span>' : ''}</td></tr>`; }).join('');
   const payRows = a.pays.map(p => `
-    <tr><td>${esc(p.date)}</td><td class="num">${money(p.amount)}${Number(p.deposit) ? `<div class="small muted">含押金 ${money(p.deposit)}</div>` : ''}</td><td>${esc(p.method)}</td><td class="desc">${show(p.note)}</td>
+    <tr><td>${esc(p.date)}</td><td class="num">${money(p.amount)}${(d => d ? `<div class="small muted">含押金 ${money(d)}</div>` : '')(allocatedFrom({ paymentId: p.id }, true))}</td><td>${esc(p.method)}</td><td class="desc">${show(p.note)}</td>
       <td><button class="btn sm" data-act="editPayDeposit" data-id="${p.id}" data-tenant="${t.id}">押金</button>
         <button class="btn sm danger" data-act="deletePayment" data-id="${p.id}" data-tenant="${t.id}">刪除</button></td></tr>`).join('');
   openModal(`
     <h3>${(r => r === '車庫' ? '🚗 車庫' : '🚪 ' + esc(r || '—'))(lastRoomOf(t))}　${esc(t.name)} 的帳款${t.roomId ? '' : `<span class="tag">${esc(STATE_TAG[tenantState(t)] || '')}</span>`}</h3>
     <div class="sum-row" style="margin:10px 0 4px">
       <div>到期應收<b>${money(a.dueTotal)}</b></div><div>已收${a.refunded ? '<span class="small">（已扣退款）</span>' : ''}<b>${money(a.paid)}</b></div>
-      <div>${a.balance >= 0 ? '尚欠' : '預收'}<b class="${a.balance>0?'owe-text':''}">${money(Math.abs(a.balance))}</b></div></div>
+      <div>${a.balance >= 0 ? '尚欠' : '預收'}<b class="${a.balance>0?'owe-text':''}">${money(Math.abs(a.balance))}</b></div></div>${(c => c > 0 && openCharges(t).length ? `
+    <div class="credit-hint small" style="margin:6px 0">有未沖銷收款 <b>${money(c)}</b>（還沒沖到任何應收）
+      <button class="btn sm" data-act="settleCredit" data-id="${t.id}">依序沖銷</button></div>` : '')(creditOf(t))}
 
     <div class="section">新增收款</div>
     <div class="form pay-form">
@@ -553,33 +556,37 @@ function addPayment(id){
   }
   const dep = Number(depRaw) || 0;
   if(dep < 0 || dep > Number(amount)){ alert('「其中押金」不能超過收款金額'); return; }
-  data.payments = data.payments || [];
-  const rec = { id:'p'+Date.now(), tenantId:id, date, amount:Number(amount), deposit:dep, method:$('#p_method').value, note:$('#p_note').value.trim() };
-  if(dep && depBox && depBox.dataset.lease) rec.leaseId = depBox.dataset.lease;   // 押金屬於哪一份合約
-  const t = data.tenants.find(x => x.id === id);
-  data.payments.push(rec);
-  const over = dep ? depositOverflow(t) : null;            // 「其中押金」超過還沒收的押金 → 不存
-  if(over){ data.payments.pop();
-    alert(over.p === rec ? (over.got ? `押金只差 ${money(over.got)} 還沒收，「其中押金」最多填 ${money(over.got)}。\n\n其餘的錢請算在一般收款（房租、水電費等）。` : '押金已經收齊（或這份合約沒有押金），「其中押金」請填 0。')
-                         : `這筆的「其中押金」會讓 ${over.p.date} 那筆收款的押金超過押金金額，請確認金額。`); return; }
+  const t = data.tenants.find(x => x.id === id), lid = dep && depBox ? depBox.dataset.lease : '';
+  if(dep){                                                 // 「其中押金」超過還沒收的押金 → 不存
+    const di = accountOf(t).items.find(i => i.deposit && !i.refunded && i.leaseId === lid), open = di ? di.amount - di.covered : 0;
+    if(dep > open){ alert(open ? `押金只差 ${money(open)} 還沒收，「其中押金」最多填 ${money(open)}。\n\n其餘的錢請算在一般收款（房租、水電費等）。` : '押金已經收齊（或這份合約沒有押金），「其中押金」請填 0。'); return; }
+  }
+  const rec = { id:'p'+Date.now(), tenantId:id, date, amount:Number(amount), method:$('#p_method').value, note:$('#p_note').value.trim() };
+  if(lid) rec.leaseId = lid;                               // 押金屬於哪一份合約
+  recordPayment(rec, dep);                                 // 沖帳：其中押金沖那份合約的押金，其餘依序沖還沒收齊的應收
   save(); render(); openAccount(id);
 }
-// 修改一筆收款裡「其中押金」的金額（例如舊資料自動當成押金，其實是房租）
+// 修改一筆收款裡「其中押金」的金額（例如舊資料自動當成押金，其實是房租）：這筆收款的沖帳重新沖
 function editPayDeposit(pid, tid){
-  const p = data.payments.find(x => x.id === pid);
-  const v = prompt(`${p.date} 收款 ${money(p.amount)}，其中押金多少？（其餘沖房租、水電費）`, p.deposit || 0);
+  const p = data.payments.find(x => x.id === pid), t = data.tenants.find(x => x.id === tid), src = { paymentId: pid };
+  const cur = allocatedFrom(src, true);
+  const v = prompt(`${p.date} 收款 ${money(p.amount)}，其中押金多少？（其餘沖房租、水電費）`, cur);
   if(v === null) return;
   const n = Number(v);
   if(!(n >= 0) || n > p.amount){ alert('金額要在 0 和收款金額之間'); return; }
-  const old = p.deposit; p.deposit = n;
-  const over = n ? depositOverflow(data.tenants.find(x => x.id === tid)) : null;   // 超過還沒收的押金 → 還原
-  if(over){ p.deposit = old;
-    alert(over.p === p ? (over.got ? `這筆最多只能算 ${money(over.got)} 押金（押金已經收齊的部分不能重複算）。` : '押金已經收齊（或這份合約沒有押金），這筆的「其中押金」只能是 0。') : `會讓 ${over.p.date} 那筆收款的押金超過押金金額，請確認金額。`); return; }
+  const a = accountOf(t), di = a.items.find(i => i.deposit && !i.refunded && i.leaseId === p.leaseId) || pendingDeposit(a);
+  const lid = di && !di.refunded ? di.leaseId : '';
+  const mine = lid ? (data.allocations || []).filter(x => x.paymentId === pid && x.chargeId === chargeRowId('dep|' + lid)).reduce((s, x) => s + x.amount, 0) : 0;
+  const open = di && !di.refunded ? di.amount - di.covered + mine : 0;   // 這筆原本沖到押金的可以重新算
+  if(n > open){ alert(open ? `這筆最多只能算 ${money(open)} 押金（押金已經收齊的部分不能重複算）。` : '押金已經收齊（或這份合約沒有押金），這筆的「其中押金」只能是 0。'); return; }
+  dropAllocs(src);
+  if(n){ p.leaseId = lid; addAlloc(chargeRowId('dep|' + lid), src, n); }
+  allocateInOrder(t, src, p.amount - n);
   save(); render(); openAccount(tid);
 }
 function deletePayment(pid, tid){
   const p = data.payments.find(x => x.id === pid), t = data.tenants.find(x => x.id === tid);
-  const change = () => { data.payments = data.payments.filter(x => x.id !== pid); };
+  const change = () => { data.payments = data.payments.filter(x => x.id !== pid); dropAllocs({ paymentId: pid }); };
   if(!confirm(`確定刪除 ${p.date} 的收款 ${money(p.amount)}？` + moneyChangeText(t, change))) return;
   change();
   save(); render(); openAccount(tid);

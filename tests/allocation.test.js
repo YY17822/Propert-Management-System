@@ -1,0 +1,79 @@
+// 沖帳（第 3 階段 3a-4）：node tests/allocation.test.js
+//   用範例資料的王小明（s1，101 房），「今天」固定 2026-12-10：
+//   1. 收款依序沖：先沖最舊的、沖完還有剩 → 未沖銷收款
+//   2. 之後新產生的應收（抄表）不會自動用未沖銷收款沖；按「依序沖銷」才沖
+//   3. 解約 → 已收款的期別拿掉，沖帳一起拿掉，錢變成未沖銷收款（帳款淨額不變）
+//   4. 刪掉收款 → 它的沖帳一起拿掉；沖帳都指向存在的應收、收款
+//   5. 退還多收的錢超過未沖銷收款 → 從最後沖的收回
+const fs = require('fs'), path = require('path'), vm = require('vm');
+const ROOT = path.join(__dirname, '..');
+const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+const files = [...html.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]).filter(f => /^js\/(config|core\/|logic\/|storage\/|sample)/.test(f));
+const RD = Date, fixed = new RD('2026-12-10T10:00:00').getTime();
+class FD extends RD { constructor(...a){ if(a.length) super(...a); else super(fixed); } static now(){ return fixed; } }
+const ctx = { console, Date: FD, Math, JSON, localStorage: { getItem: () => null, setItem(){} }, document: { querySelector: () => null }, window: { addEventListener(){} } };
+vm.createContext(ctx);
+files.forEach(f => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, { filename: f }));
+vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/ui/pages/account.js'), 'utf8').match(/^const REFUND_KINDS\s*=.*$/m)[0], ctx);
+const run = c => vm.runInContext(c, ctx);
+let fail = 0;
+const check = (name, ok, info) => { console.log(`  ${ok ? '✔' : '✘'} ${name}${ok || info === undefined ? '' : '　' + info}`); if(!ok) fail++; };
+
+run(`data = normalizeData(fromTables(JSON.parse(JSON.stringify(toTables(migrateLeases(migratePayDeposit(migrateStays(buildSample()))))))));
+  var T = () => data.tenants.find(t => t.id === 's1'), A = () => accountOf(T());
+  var open = () => A().items.filter(i => !i.deposit && i.covered < i.amount).reduce((x, i) => x + i.amount - i.covered, 0);
+  var fk = () => { const c = new Set(data.charges.map(x => x.id)), p = new Set(data.payments.map(x => x.id)), r = new Set(data.refunds.map(x => x.id));
+    return data.allocations.every(a => c.has(a.chargeId) && (a.paymentId ? p.has(a.paymentId) : r.has(a.refundId)) && a.amount > 0); };`);
+
+console.log('\n【1】收款依序沖，沖完還有剩 → 未沖銷收款');
+const bal0 = run('A().balance'), open0 = run('open()'), credit0 = run('creditOf(T())');
+check('一開始：沒有未沖銷收款', credit0 === 0, credit0);
+const big = open0 + 5000;
+run(`recordPayment({ id:'pX', tenantId:'s1', date:'2026-12-10', amount:${big}, method:'轉帳' }); syncLedger()`);
+check('所有還沒收齊的應收（含還沒到期的）都沖齊', run('open()') === 0, run('open()'));
+check('剩下的 5,000 是未沖銷收款', run('creditOf(T())') === 5000, run('creditOf(T())'));
+check('帳款淨額少了收款金額', run('A().balance') === bal0 - big, run('A().balance'));
+check('最舊的應收先沖（第一筆有沖帳的應收日 ≤ 最後一筆）', run(`(() => { const ids = data.allocations.filter(a => a.paymentId === 'pX').map(a => a.chargeId);
+  const due = ids.map(id => data.charges.find(c => c.id === id).dueDate); return due.join() === [...due].sort().join(); })()`));
+
+console.log('\n【2】新產生的應收不會自動沖；按「依序沖銷」才沖');
+run(`(() => { const m = data.meters['101'], last = m.readings.slice().sort((a, b) => a.date < b.date ? -1 : 1).pop();
+  m.readings.push({ id:'rNew', date:'2026-12-10', value: last.value + 100 }); syncLedger(); })()`);
+const util = run(`JSON.stringify(A().items.find(i => i.reading && i.reading.id === 'rNew' && i.kind === 'elec') || null)`);
+const ui = JSON.parse(util);
+check('抄表後多一筆電費應收', !!ui && ui.amount > 0, util);
+check('沒有自動用未沖銷收款沖', ui && ui.covered === 0, ui && ui.covered);
+check('未沖銷收款還是 5,000', run('creditOf(T())') === 5000);
+const used = run('settleCredit(T())');
+const ui2 = JSON.parse(run(`JSON.stringify(A().items.find(i => i.reading && i.reading.id === 'rNew' && i.kind === 'elec'))`));
+check('依序沖銷 → 電費沖齊，未沖銷收款少了電費的金額', ui2.covered === ui2.amount && run('creditOf(T())') === 5000 - ui2.amount && used === ui2.amount, `${ui2.covered}/${ui2.amount}，剩 ${run('creditOf(T())')}`);
+
+console.log('\n【3】解約 → 已收款的期別拿掉，錢變成未沖銷收款');
+const bal3 = run('A().balance'), credit3 = run('creditOf(T())');
+const later = run(`A().items.filter(i => i.type === '房租' && i.due > '2027-01-31').reduce((x, i) => x + i.covered, 0)`);
+check('2027/2 以後的房租原本已沖帳', later > 0, later);
+run(`data.leases.find(l => l.id === 'L_s1').terminatedAt = '2027-01-31'; syncLedger()`);
+check('2027/2 以後的房租不見了', run(`A().items.filter(i => i.type === '房租' && i.due > '2027-01-31').length`) === 0);
+check('沖帳一起拿掉，錢變成未沖銷收款', run('creditOf(T())') === credit3 + later, `${credit3} + ${later} → ${run('creditOf(T())')}`);
+check('帳款淨額＝到期應收－已收：還沒到期的拿掉，到期的不變', run('A().balance') === bal3, `${bal3} → ${run('A().balance')}`);
+check('沖帳都指向存在的應收、收款', run('fk()'));
+
+console.log('\n【4】刪掉收款 → 它的沖帳一起拿掉');
+run(`data.payments = data.payments.filter(p => p.id !== 'pX'); dropAllocs({ paymentId:'pX' }); syncLedger()`);
+check('沒有 pX 的沖帳', run(`data.allocations.some(a => a.paymentId === 'pX')`) === false);
+check('未沖銷收款回到 0', run('creditOf(T())') === 0, run('creditOf(T())'));
+check('沖帳都指向存在的應收、收款', run('fk()'));
+
+console.log('\n【5】退還多收的錢超過未沖銷收款 → 從最後沖的收回');
+run(`recordPayment({ id:'pY', tenantId:'s1', date:'2026-12-10', amount:${run('open()') + 1000}, method:'轉帳' }); syncLedger()`);
+check('收款後未沖銷收款 1,000', run('creditOf(T())') === 1000, run('creditOf(T())'));
+const lastDue = run(`(() => { const its = A().items.filter(i => !i.deposit && i.covered > 0); return its[its.length - 1].due; })()`);
+run(`recordRefund({ id:'rfY', tenantId:'s1', kind:'over', date:'2026-12-10', payout:3000 }); syncLedger()`);
+check('未沖銷收款用完（0）', run('creditOf(T())') === 0, run('creditOf(T())'));
+check('不夠的 2,000 從最後一期收回', run(`A().items.filter(i => !i.deposit && i.covered < i.amount).reduce((x, i) => x + i.amount - i.covered, 0)`) === 2000
+  && run(`A().items.find(i => i.due === '${lastDue}' && !i.deposit && i.covered < i.amount) !== undefined`));
+check('沖帳都指向存在的應收、收款', run('fk()'));
+check('存成資料表符合規格', run('validateAll(toTables(JSON.parse(JSON.stringify(data)))).length') === 0, run('validateAll(toTables(JSON.parse(JSON.stringify(data)))).slice(0,2).join("；")'));
+
+console.log(fail ? `\n有 ${fail} 項失敗` : '\n全部通過');
+process.exit(fail ? 1 : 0);

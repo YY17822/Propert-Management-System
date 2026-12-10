@@ -69,7 +69,8 @@ function dueImpact(t, change){
 function chargesOf(t){ return cached('chg|' + t.id, () => chargesOf_(t)); }
 function chargesOf_(t){
   const items = [], refunds = rowsWhere('refunds', 'tenantId', t.id), leases = leasesOf(t.id);
-  const depPaid = moneyFlows(t).depPaid;
+  // 收到的押金：沖到押金那筆的合計（還沒轉換的舊資料：照收款的「其中押金」算）
+  const depPaid = data.ledgerV ? Object.fromEntries(leases.map(l => [l.id, depositPaidOf(l.id)])) : moneyFlows(t).depPaid;
   leases.forEach(l => {
     // 押金：起租日應收；退還押金後，這筆就結清（金額變 0，只留紀錄）
     //   還沒起租就解約（取消合約）：只算已經收到的押金（用「退押金」退還或扣款），沒收到的不列應收
@@ -115,6 +116,7 @@ function chargesOf_(t){
   return items.sort((a,b) => a.due < b.due ? -1 : a.due > b.due ? 1 : 0);
 }
 
+// （3a-4 起只給舊資料轉換用：還沒轉換的資料，照收款的「其中押金」算出押金和一般收款）
 // 押金和房租、水電費分開沖銷：
 //   押金池：每份合約各一個；收款裡註明的「其中押金」進那份合約的押金池（最多到押金金額，超過的算一般收款）
 //   一般池：其他收款，依應收日先後沖房租、水電費、押金扣款、違約金（不分合約）
@@ -150,17 +152,10 @@ function moneyFlows_(t){
   events.sort((a,b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   return { depHeld: held, depPaid: paid, depOfPay, depLeaseOfPay, depInto, events };
 }
-// 「其中押金」有沒有全部算進押金：押金收齊後，多填的部分會被當成一般收款
-//   回傳第一筆對不上的 { p:收款, got:實際算進押金的金額 }；都對得上回傳 null
-function depositOverflow(t){
-  const f = moneyFlows(t);
-  const p = rowsWhere('payments', 'tenantId', t.id).find(p => (Number(p.deposit) || 0) > (f.depOfPay[p.id] || 0));
-  return p ? { p, got: f.depOfPay[p.id] || 0 } : null;
-}
 // 帳務總覽：已到期應收、已收、尚欠、還沒到期的
 function accountOf(t){ return cached('acc|' + t.id, () => accountOf_(t)); }
 function accountOf_(t){
-  const items = chargesOf(t), now = today();
+  const L = ledgerFor(t), items = L.items, now = today();
   const pays = rowsWhere('payments', 'tenantId', t.id).sort((a,b) => a.date < b.date ? 1 : -1);
   const dueItems = items.filter(i => i.due <= now), upcoming = items.filter(i => i.due > now);
   const refunds = rowsWhere('refunds', 'tenantId', t.id);
@@ -169,7 +164,7 @@ function accountOf_(t){
   // 每一筆已收多少（covered）＝沖帳合計（第 3 階段起讀應收和沖帳，見 ledgerFor）
   //   押金：已退還（或轉到新合約）的那筆不再算「收著」，covered＝0（金額也是 0）
   //   depHeld：每份合約目前收著的押金
-  const L = ledgerFor(t), depHeld = {};
+  const depHeld = {};
   leasesOf(t.id).forEach(l => depHeld[l.id] = 0);
   items.forEach((i, k) => {
     const got = L.paid[L.charges[k].id] || 0;
