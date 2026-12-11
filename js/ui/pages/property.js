@@ -15,6 +15,7 @@ function setCurrentProperty(pid){
   try{ localStorage.setItem('ui:currentProperty', pid); }catch(e){}
   if(typeof expLoc !== 'undefined') expLoc = 'all';
   if(typeof equipFilter !== 'undefined') equipFilter = 'all';
+  if(typeof rptProps !== 'undefined') rptProps = null;            // 報表回到只看這棟（4e）
   closeModal(); render();
 }
 // 開啟時：用這台裝置上次選的物件（找不到就第一棟）

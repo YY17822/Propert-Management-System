@@ -49,7 +49,8 @@ function addSheet(wb, name, headers, rows, moneyCols = []){
 }
 // 每月收支（某一種看法）：月份 × 房租、水電、其他收入、支出各類
 function monthRows(basis){
-  const list = reportEntries(basis).filter(e => e.date && e.date <= today()), byM = {};
+  const list = reportEntries(basis, (data.properties || []).map(p => p.id)).filter(   // 全部物件合計（第 5 階段再依物件分開）
+    e => e.date && e.date <= today()), byM = {};
   list.forEach(e => { const m = e.date.slice(0, 7); (byM[m] = byM[m] || []).push(e); });
   return Object.keys(byM).sort().map(m => {
     const s = f => Math.round(byM[m].filter(f).reduce((a, e) => a + e.amount, 0));

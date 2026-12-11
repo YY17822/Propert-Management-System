@@ -86,6 +86,7 @@ const ACTIONS = {
   equipRange:   el => { [equipFrom, equipTo] = presetRange(el.dataset.v); render(); },
   rptRange:     el => { [rptFrom, rptTo] = presetRange(el.dataset.v); render(); },
   rptBasis:     el => { rptBasis = el.dataset.v; render(); },
+  rptProp:      el => toggleRptProp(el.dataset.v),          // 報表選物件（4e）
   newAdj:       () => openAdjForm(),
   reconAdj:     () => { const d = Math.round((Number(reconBankInput) - bookBalance(reconDate, reconAccount || defaultAccountId())) * 100) / 100;
                         openAdjForm({ date: reconDate, amount: d, item: '' }, true); },

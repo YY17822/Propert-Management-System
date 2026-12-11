@@ -3,9 +3,22 @@
    ========================================================= */
 let rptBasis = 'accrual';
 let [rptFrom, rptTo] = presetRange('year');
+// 報表要看哪幾棟（第 4 階段 4e）：null＝跟著目前物件；選了就是那幾棟（單棟、幾棟合計、全部）。切換目前物件時回到 null
+let rptProps = null;
+const rptPids = () => { const all = (data.properties || []).map(p => p.id), sel = (rptProps || []).filter(id => all.includes(id));
+  return sel.length ? sel : [curPid()]; };
+function toggleRptProp(id){
+  const all = (data.properties || []).map(p => p.id);
+  if(id === 'all'){ rptProps = all; render(); return; }
+  const cur = rptPids(), next = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id];
+  if(!next.length) return;                                         // 至少留一棟
+  rptProps = all.filter(x => next.includes(x));                    // 照物件順序
+  render();
+}
 const signMoney = v => `<span style="color:${v >= 0 ? '#2f8a3a' : 'var(--bad)'}">${v < 0 ? '－' : ''}${money(Math.abs(v))}</span>`;
 function renderReport(){
-  const all = reportEntries(rptBasis);
+  const pids = rptPids(), multi = pids.length > 1, pName = id => (propertyById(id) || {}).name || '';
+  const all = reportEntries(rptBasis, pids);
   const list = all.filter(e => inRange(e.date, rptFrom, rptTo || today()));   // 沒有選結束日時，只算到今天（不把未來的房租算進來）
   const sum = (arr, f) => arr.filter(f).reduce((a,e) => a + e.amount, 0);
   const income = sum(list, e => isIncome(e.kind)), expense = sum(list, e => !isIncome(e.kind)), net = income - expense;
@@ -31,14 +44,23 @@ function renderReport(){
   });
   const maxAbs = Math.max(1, ...mRows.map(r => Math.max(r.inc, r.exp)));
 
-  // 各位置收支（管銷是全棟共同費用，另外列；位置是「全棟」的帳單也另外一列）
-  const locs = [...locationList(), ...new Set(list.filter(e => e.room && !locationList().includes(e.room)).map(e => e.room))];
-  const roomRows = locs.map(l => {
-    const inL = list.filter(e => e.room === l);
-    const r = { l, rent: sum(inL, e => e.kind==='rent'), other: sum(inL, e => e.kind==='prepaid' || e.kind==='other'), util: sum(inL, e => e.kind==='util'),
+  // 各位置收支（管銷是全棟共同費用，另外列；位置是「全棟」的帳單也另外一列）；選了好幾棟：每棟各自的位置，前面加物件名稱
+  const locs = pids.flatMap(pid => { const base = roomsOfProperty(pid).map(r => r.id);
+    return [...base, ...new Set(list.filter(e => e.pid === pid && e.room && !base.includes(e.room)).map(e => e.room))].map(l => [pid, l]); });
+  const roomRows = locs.map(([pid, l]) => {
+    const inL = list.filter(e => e.room === l && e.pid === pid);
+    const r = { l, label: (multi ? pName(pid) + ' ' : '') + roomCode(l), rent: sum(inL, e => e.kind==='rent'), other: sum(inL, e => e.kind==='prepaid' || e.kind==='other'), util: sum(inL, e => e.kind==='util'),
                 eq: sum(inL, e => e.kind==='equip'), mt: sum(inL, e => e.kind==='maint'), bill: sum(inL, e => e.kind==='bill') };
     r.net = r.rent + r.util + r.other - r.eq - r.mt - r.bill; return r;
   }).filter(r => r.rent || r.util || r.other || r.eq || r.mt || r.bill);
+  // 各物件收支（選了好幾棟才有）
+  const propRows = multi ? pids.map(pid => { const inP = list.filter(e => e.pid === pid), inc = sum(inP, e => isIncome(e.kind)), exp = sum(inP, e => !isIncome(e.kind));
+    return { pid, inc, exp, net: inc - exp }; }) : [];
+  const propBar = (data.properties || []).length > 1 ? `
+    <div class="filter-bar rpt-props"><span class="small muted">物件</span>
+      <span class="seg">${data.properties.map(p => `<button class="${pids.includes(p.id) ? 'on' : ''}" data-act="rptProp" data-v="${esc(p.id)}">${esc(p.name)}</button>`).join('')}</span>
+      <button class="btn sm ${pids.length === data.properties.length ? 'primary' : ''}" data-act="rptProp" data-v="all">全部合計</button>
+      <span class="small muted">${multi ? `${pids.length} 棟合計` : '點其他物件可以加進來一起算'}</span></div>` : '';
   const otherHead = `<th class="num" title="違約金、押金扣款${rptBasis === 'cash' ? '；預收款（還沒對應到帳款的收款）' : ''}">${rptBasis === 'cash' ? '其他收入／預收' : '其他收入'}</th>`;
 
   const line = (label, v, cls='', extra='') => `<tr class="${cls}"><td>${label}${extra}</td><td class="num">${money(v)}</td></tr>`;
@@ -51,7 +73,7 @@ function renderReport(){
       ${rangeBar('rpt', rptFrom, rptTo, [['month','本月'],['year','今年'],['lastYear','去年'],['all','全部']])}
       <span class="small muted" style="margin-left:8px">看法</span>
       <span class="seg"><button class="${rptBasis==='accrual'?'on':''}" data-act="rptBasis" data-v="accrual">權責（按月攤提）</button><button class="${rptBasis==='due'?'on':''}" data-act="rptBasis" data-v="due">按應收日</button><button class="${rptBasis==='cash'?'on':''}" data-act="rptBasis" data-v="cash">實收實付（現金）</button></span>
-    </div>
+    </div>${propBar}
     <div class="hint-box" style="margin:0 0 12px">${{
       accrual: '權責（按月攤提）：房租平均攤到它涵蓋的每個月（年繳分 12 個月、季繳分 3 個月，月中起租的跨月那期依天數拆）；向房客收的水電費依「抄表期間」天數攤到各月；帳單依「帳單期間」天數攤到各月；維護整修、管銷以紀錄金額、設備以購入金額，算在紀錄日期。都不管錢收了、付了沒。',
       due:     '按應收日：房租、水電費整筆算在「應收日」那個月（年繳房租全部算在起租月）；帳單算在帳單日期；維護整修、管銷以紀錄金額、設備以購入金額，算在紀錄日期。',
@@ -59,13 +81,18 @@ function renderReport(){
              + '押金不算收入；退押金時的扣款、抵扣欠款，以及換房轉押金時超過新押金的部分，會在那天轉成收入（錢其實是之前收押金時就進來的，那天銀行沒有進帳）。'
     }[rptBasis]}</div>
     <div class="sum-row four">
-      <div>收入<span class="small">（${rangeText(rptFrom, rptTo || today())}）</span><b style="color:#2f8a3a">${money(income)}</b></div>
+      <div>收入<span class="small">（${rangeText(rptFrom, rptTo || today())}${multi ? '・' + pids.map(pName).map(esc).join('＋') : ''}）</span><b style="color:#2f8a3a">${money(income)}</b></div>
       <div>支出<b class="owe-text">${money(expense)}</b></div>
       <div>淨額（收入－支出）<b>${signMoney(net)}</b></div>
       <div>支出占收入<b>${income ? Math.round(expense / income * 100) + '%' : '—'}</b></div>
     </div>
 
-    <div class="rpt-grid">
+    ${multi ? `<div class="person" style="margin-bottom:16px">
+      <div class="section" style="margin-top:0">各物件收支</div>
+      <div class="tbl-wrap"><table class="mtable rpt-table"><thead><tr><th>物件</th><th class="num">收入</th><th class="num">支出</th><th class="num">淨額</th></tr></thead>
+        <tbody>${propRows.map(r => `<tr><td>${esc(pName(r.pid))}</td><td class="num">${money(r.inc)}</td><td class="num">${money(r.exp)}</td><td class="num">${signMoney(r.net)}</td></tr>`).join('')}</tbody>
+        <tfoot><tr><td>合計</td><td class="num">${money(income)}</td><td class="num">${money(expense)}</td><td class="num">${signMoney(net)}</td></tr></tfoot></table></div></div>
+    ` : ''}<div class="rpt-grid">
       <div class="person">
         <div class="section" style="margin-top:0">收支總表</div>
         <div class="tbl-wrap"><table class="mtable rpt-table"><tbody>
@@ -95,7 +122,7 @@ function renderReport(){
         <div class="section" style="margin-top:0">各位置收支 <span class="small muted" style="font-weight:400">（管銷是全棟共同費用，不分攤到房間）</span></div>
         ${roomRows.length ? `<div class="tbl-wrap"><table class="mtable rpt-table">
           <thead><tr><th>位置</th><th class="num">房租</th><th class="num">水電收入</th>${otherHead}<th class="num">設備</th><th class="num">維護整修</th><th class="num">帳單</th><th class="num">淨額</th></tr></thead>
-          <tbody>${roomRows.map(r => `<tr><td>${esc(roomCode(r.l))}</td><td class="num">${money(r.rent)}</td><td class="num">${money(r.util)}</td><td class="num">${money(r.other)}</td><td class="num">${money(r.eq)}</td><td class="num">${money(r.mt)}</td><td class="num">${money(r.bill)}</td>
+          <tbody>${roomRows.map(r => `<tr><td>${esc(r.label)}</td><td class="num">${money(r.rent)}</td><td class="num">${money(r.util)}</td><td class="num">${money(r.other)}</td><td class="num">${money(r.eq)}</td><td class="num">${money(r.mt)}</td><td class="num">${money(r.bill)}</td>
             <td class="num">${signMoney(r.net)}</td></tr>`).join('')}</tbody></table></div>`
           : '<div class="small muted">這段期間沒有資料</div>'}
       </div>

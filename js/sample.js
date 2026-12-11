@@ -158,3 +158,56 @@ function loadSample(){
   migrateProperty(data);                                   // 房客、支出、設備…記上屬於哪一棟（4d）
   save(); currentPage = 'account'; render();
 }
+
+/* =========================================================
+   第二棟的範例資料（第 4 階段 4e）：在目前的資料（通常是範例資料）加上「中正路」一棟
+     測試、截圖用，畫面上沒有按鈕；要看的話在主控台執行 addSampleProperty()
+     中正路：101、102、201、202＋公共區域；自己的收租帳戶；3 位房客、抄表、收款、維護整修、管銷、帳單、設備
+     101 跟園後街一樣有 101（房號可以重複，編號不同）
+   ========================================================= */
+function addSampleProperty(){
+  const P = 'P2', BA = 'BA2';
+  if(propertyById(P)) return P;
+  data.bankAccounts.push({ id: BA, name: '中正路收租帳戶', bankName: '中國信託（822）', accountNo: '822-555-000111', holder: '中正路房東',
+                           openingDate: '2026-06-01', openingBalance: 50000, active: true });
+  data.properties.push({ id: P, name: '中正路', address: '中正路 88 號', receivingAccountId: BA });
+  const R = code => 'rm2_' + code;
+  [['101','suite',8800],['102','suite',9000],['201','suite',9500],['202','suite',9500],['公共區域','common']].forEach(([code, kind, rent], i) =>
+    data.rooms.push({ id: R(code), propertyId: P, code, kind, sortOrder: i + 1, active: true, ...(rent ? { defaultRent: rent } : {}) }));
+  Object.assign(propSettings(P), { remindDaysBefore: 5, billTypes: ['電費','水費','瓦斯費','貸款利息','其他'] });
+  const T = (id, name, phone) => data.tenants.push({ id, name, phone, propertyId: P, archived: false, emergencyName:'', emergencyPhone:'', roommateName:'', roommatePhone:'', bankName:'', bankAccount:'', note:'' });
+  const L = (id, tid, room, start, end, rent, cycle, dep) => {
+    data.leases.push({ id, tenantId: tid, roomId: R(room), startDate: start, endDate: end, rent, payCycle: cycle, deposit: dep, elecRate: 6, waterRate: 18, utilMode: 'monthly', rentAdjust: {} });
+    data.stays.push({ id: 'st_' + tid, tenantId: tid, leaseId: id, roomId: R(room), moveIn: start, moveOut: '' });
+    data.tenants.find(t => t.id === tid).roomId = R(room);
+  };
+  T('c1', '李大同', '0918-111-222'); L('L_c1', 'c1', '101', '2026-09-01', '2027-08-31', 8800, 'month', 17600);
+  T('c2', '吳小美', '0928-333-444'); L('L_c2', 'c2', '102', '2026-07-01', '2027-06-30', 9000, 'quarter', 18000);
+  T('c3', '黃志明', '0938-555-666'); L('L_c3', 'c3', '201', '2026-11-01', '2027-10-31', 9500, 'month', 19000);
+  // 抄表：每月 1 號
+  [['101','2026-09-01',500,[150,160,140]],['102','2026-07-01',900,[120,130,110,100,90]],['201','2026-11-01',300,[80]]].forEach(([room, start, e0, use]) => {
+    let e = e0, w = 20; const m = meterOf('elec', R(room)), wm = meterOf('water', R(room));
+    Object.assign(m, { initial: e0, initialDate: start }); Object.assign(wm, { initial: 20, initialDate: start });
+    use.forEach((u, i) => { const d = addMonths(start, i + 1); e += u; w += 5;
+      m.readings.push({ id: 'c' + room + 'e' + i, date: d, value: e }); wm.readings.push({ id: 'c' + room + 'w' + i, date: d, value: w }); });
+  });
+  Object.assign(meterOf('elec', publicMeterKey('elec', P)), { initial: 1000, initialDate: '2026-09-01', readings: [{ id: 'cpe1', date: '2026-12-01', value: 1180 }] });
+  syncLedger();
+  // 收款（依序沖銷）：李大同付到 11 月；吳小美付了押金和第一季；黃志明只付押金
+  const pay = (id, tid, date, amount) => { recordPayment({ id, tenantId: tid, date, amount, method: '轉帳', note: '' }); settleCredit(data.tenants.find(t => t.id === tid)); };
+  pay('cp1', 'c1', '2026-09-01', 17600 + 8800); pay('cp2', 'c1', '2026-10-03', 8800 + 900); pay('cp3', 'c1', '2026-11-02', 8800 + 1050);
+  pay('cp4', 'c2', '2026-07-01', 18000 + 27000);
+  pay('cp5', 'c3', '2026-11-01', 19000);
+  // 支出
+  const exp = (x, paidOn) => { data.expenses.push({ propertyId: P, vendor: '', note: '', ...x });
+    if(paidOn) recordExpensePayment({ id: 'cep_' + x.id, date: paidOn, amount: x.amount, method: '轉帳', bankAccountId: BA }, [{ expenseId: x.id, amount: x.amount }]); };
+  exp({ id: 'cx1', category: 'maint', date: '2026-10-12', location: R('101'), type: '維修', item: '馬桶漏水', amount: 1800 }, '2026-10-12');
+  exp({ id: 'cx2', category: 'opex', date: '2026-11-05', type: '管理人事', item: '清潔', amount: 2500 }, '2026-11-05');
+  exp({ id: 'cx3', category: 'bill', date: '2026-11-20', location: '', type: '電費', from: '2026-09-20', to: '2026-11-19', usage: 1200, amount: 4800 }, '2026-11-25');
+  exp({ id: 'cx4', category: 'bill', date: '2026-12-05', location: '', type: '瓦斯費', amount: 650 }, '');
+  data.equipment.push({ id: 'ce1', propertyId: P, location: R('公共區域'), name: '中正路熱水器', model: 'H-200', purchaseDate: '2026-08-15', price: 12000, warranty: '2028-08-14', status: 'inUse', note: '' });
+  const ex = syncEquipExpense(data.equipment.find(e => e.id === 'ce1'));
+  recordExpensePayment({ id: 'cep_ce1', date: '2026-08-15', amount: 12000, method: '轉帳', bankAccountId: BA }, [{ expenseId: ex.id, amount: 12000 }]);
+  migrateProperty(data);
+  return P;
+}

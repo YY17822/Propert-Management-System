@@ -81,9 +81,16 @@ function splitByDays(from, to, amount){
   return out;
 }
 // 依目前的看法，整理出所有收支項目
-function reportEntries(basis){   // basis：accrual 權責／due 按應收日／cash 現金（由報表畫面傳入）
-  const cash = basis === 'cash', due = basis === 'due', out = [];
-  tenantsHere().forEach(t => {                    // 只算目前這棟（4d；4e 起可以選好幾棟）
+//   pids：要算哪幾棟（物件編號陣列；第 4 階段 4e）；沒給＝目前這棟。每一筆帶 pid（屬於哪一棟）
+function reportEntries(basis, pids){   // basis：accrual 權責／due 按應收日／cash 現金（由報表畫面傳入）
+  const cash = basis === 'cash', due = basis === 'due', out = [], R = propOf();
+  const inP = pid => pids ? pids.includes(pid) : isHere(pid);
+  const mark = (from, pid) => { for(let i = from; i < out.length; i++) out[i].pid = pid; };
+  data.tenants.filter(t => inP(R.tenant(t))).forEach(t => {
+    const from = out.length;
+    try { reportTenant(t); } finally { mark(from, R.tenant(t)); }
+  });
+  function reportTenant(t){
     const room = roomOfTenant(t);
     if(cash){ out.push(...cashIncomeEntries(t)); return; }
     // 房租
@@ -102,15 +109,17 @@ function reportEntries(basis){   // basis：accrual 權責／due 按應收日／
       else splitByDays(i.reading.fromDate, addDays(i.reading.date, -1), i.amount)
              .forEach(seg => out.push({ date:seg.date, kind:'util', amount:seg.amount, room:uRoom, sub:i.type }));
     });
-  });
+  }
   // 支出：現金 → 每一筆付款，照沖帳算在付款那天（見 expenseCashEntries）；權責、按應收日 → 支出金額
-  if(cash) out.push(...expenseCashEntries());
+  const expOf = cat => (data.expenses || []).filter(x => x.category === cat && inP(R.expense(x)));
+  const each = (cat, fn) => expOf(cat).forEach(x => { const f = out.length; fn(x); mark(f, R.expense(x)); });
+  if(cash) out.push(...expenseCashEntries(inP));
   else {
-    expensesOf('equipment').forEach(x => out.push({ date:x.date, kind:'equip', amount: Number(x.amount)||0, room:x.location, sub:x.item }));   // 設備購置（4b 起是支出）
-    expensesOf('maint').forEach(m => out.push({ date:m.date, kind:'maint', amount: Number(m.amount)||0, room:m.location, sub:m.type }));
-    expensesOf('opex').forEach(x => out.push({ date:x.date, kind:'opex', amount: Number(x.amount)||0, room:'', sub:x.type }));
+    each('equipment', x => out.push({ date:x.date, kind:'equip', amount: Number(x.amount)||0, room:x.location, sub:x.item }));   // 設備購置（4b 起是支出）
+    each('maint', m => out.push({ date:m.date, kind:'maint', amount: Number(m.amount)||0, room:m.location, sub:m.type }));
+    each('opex', x => out.push({ date:x.date, kind:'opex', amount: Number(x.amount)||0, room:'', sub:x.type }));
     // 帳單：權責 → 依帳單期間攤；按應收日 → 帳單日期
-    expensesOf('bill').forEach(b => {
+    each('bill', b => {
       const room = b.location || '全棟';
       if(due || !b.from || !b.to) out.push({ date:b.date, kind:'bill', amount:Number(b.amount)||0, room, sub:b.type });
       else splitByDays(b.from, b.to, Number(b.amount)||0).forEach(seg => out.push({ date:seg.date, kind:'bill', amount:seg.amount, room, sub:b.type }));
@@ -119,18 +128,19 @@ function reportEntries(basis){   // basis：accrual 權責／due 按應收日／
   return out.filter(e => e.amount && e.date);
 }
 // 現金報表的支出：每一筆付款，照沖帳算在付款那天（類別、位置看沖到的那筆支出）；沒沖到支出的部分算管銷「未沖銷付款」
-function expenseCashEntries(){
-  const out = [], byId = new Map((data.expenses || []).map(m => [m.id, m]));
+function expenseCashEntries(inP = isHere){
+  const out = [], byId = new Map((data.expenses || []).map(m => [m.id, m])), R = propOf();
   const KIND = { maint:'maint', opex:'opex', bill:'bill', equipment:'equip' };
-  expensePaymentsHere().forEach(p => {
+  (data.expensePayments || []).filter(p => inP(R.expensePayment(p))).forEach(p => {
+    const pid = R.expensePayment(p);
     let used = 0;
     rowsWhere('expenseAllocations', 'paymentId', p.id).forEach(a => {
       const m = byId.get(a.expenseId); if(!m) return;
       used += a.amount;
       out.push({ date:p.date, kind: KIND[m.category] || 'opex', amount:a.amount,
-                 room: m.category === 'bill' ? (m.location || '全棟') : m.category === 'opex' ? '' : (m.location || ''), sub: m.category === 'equipment' ? m.item : m.type });
+                 room: m.category === 'bill' ? (m.location || '全棟') : m.category === 'opex' ? '' : (m.location || ''), sub: m.category === 'equipment' ? m.item : m.type, pid });
     });
-    if(p.amount - used) out.push({ date:p.date, kind:'opex', amount:p.amount - used, room:'', sub:'未沖銷付款' });
+    if(p.amount - used) out.push({ date:p.date, kind:'opex', amount:p.amount - used, room:'', sub:'未沖銷付款', pid });
   });
   return out;
 }

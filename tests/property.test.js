@@ -7,6 +7,8 @@
 //   6. 存成資料表：每一列的 property_id 是自己那棟；設定每棟一筆；符合規格；讀回來一樣、再存一次一樣；重新開啟各棟資料還在
 //   7. 畫面（4d-2）：上方切換物件（記在這台裝置）、設定分這棟／全系統、房間（改房號、停用、新增、排序、刪除、標準月租帶入簽約）、
 //      新增／刪除物件、銀行帳戶（新增、改、停用、刪除）、換收款帳戶
+//   8. 第二棟範例資料（addSampleProperty：中正路）：兩棟各頁不混、設定和帳戶各自、加了第二棟第一棟的數字不變；
+//      報表多選物件（合計＝各棟相加、各物件收支、各位置分棟、切換物件回到單棟）；Excel 每月收支是全部合計；重新開啟一樣
 const {JSDOM}=require('jsdom'); const serve=require('./serve'), path=require('path'), fs=require('fs');
 let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  ✘ ')+name, extra); if(!cond) ok=false; };
 const PREV=process.argv[2];
@@ -221,6 +223,52 @@ const PREV=process.argv[2];
   check('唯讀時：房間、物件、帳戶的欄位和按鈕都算「會改資料」', w.eval("['[data-room-f]','[data-prop]','[data-baf]','#newRoomCode','[data-acct]'].every(s=>{ settingsView=s==='[data-baf]'?'system':'prop'; render(); const e=document.querySelector(s); return e && e.matches(WRITE_INPUTS); })")
     && ['addRoom','deleteProperty','addBankAccount','saveProperty','moveRoom'].every(a=>w.eval(`WRITE_ACTS.has('${a}')`)));
   check('存的資料符合規格', w.eval("validateAll(dataTables()).length")===0);
+
+  console.log('\n【8】第二棟範例資料（中正路）、報表多選物件（4e）');
+  w=await boot(); w.eval("loadSample()");
+  const Q1=w.eval("data.properties[0].id"), QB1=w.eval("receivingAccount().id");
+  const one=pids=>w.eval(`withCalcCache(()=>JSON.stringify({ rpt: ['accrual','due','cash'].map(b=>reportEntries(b${pids?`,${JSON.stringify(pids)}`:''}).map(e=>[e.date,e.kind,e.amount,e.room,e.sub].join('|')).sort()),
+    acc: data.tenants.filter(t=>propOf().tenant(t)==='${Q1}').map(t=>{ const a=accountOf(t); return [t.id,a.items.reduce((x,i)=>x+i.amount,0),a.paid]; }), bank: bookBalance('2026-12-10','${QB1}') }))`);
+  const before=one();
+  w.eval("addSampleProperty(); save()");
+  check('加上中正路：符合規格、園後街的帳款、報表、收租帳戶餘額都沒變', w.eval("validateAll(dataTables()).length")===0 && one()===before, w.eval("validateAll(dataTables()).slice(0,2).join('；')"));
+  const P1N=['王小明','陳怡君','林志豪','張雅婷','周國華'], P2N=['李大同','吳小美','黃志明'];
+  const PAGES8=['room','tenant','meter','water','account','equip','expense','report'];
+  const pageTxt=()=>Object.fromEntries(PAGES8.map(p=>[p, html(w,p)]));
+  let t1=pageTxt();
+  check('園後街：各頁都沒有中正路的房客、支出、設備', PAGES8.every(p=>!P2N.some(n=>t1[p].includes(n))) && !t1.expense.includes('馬桶漏水') && !t1.equip.includes('中正路熱水器') && t1.tenant.includes('王小明'));
+  w.eval("setCurrentProperty('P2')");
+  let t2=pageTxt();
+  check('中正路：各頁都沒有園後街的房客', PAGES8.every(p=>!P1N.some(n=>t2[p].includes(n))), PAGES8.filter(p=>P1N.some(n=>t2[p].includes(n))).join());
+  check('中正路：Room 4 間、3 位房客；支出、設備、電表是自己的', w.eval("roomList().map(roomCode).join()")==='101,102,201,202' && P2N.every(n=>t2.tenant.includes(n))
+    && t2.expense.includes('馬桶漏水') && t2.equip.includes('中正路熱水器') && w.eval("METER_KINDS.elec.list.slice(-1)[0]")==='公共用電@P2');
+  check('中正路：設定是自己的（提醒 5 天、帳單類別有瓦斯費），不影響園後街', w.eval("settingsOf().remindDaysBefore")===5 && w.eval("billTypesOf().includes('瓦斯費')") && !w.eval(`settingsOf('${Q1}').billTypes.includes('瓦斯費')`));
+  check('中正路房客的訊息用中正路的帳號', w.eval("buildMessage(data.tenants.find(t=>t.id==='c3'),'overdue',{items:[],total:0,days:0,due:'2026-12-01'})").includes('822-555-000111'));
+  check('對帳：中正路帳戶只有中正路的收款和付款；餘額＝期初＋收款－付款', w.eval("(()=>{ const f=bankFlows('BA2'); return f.length && f.every(x=>/cp\\d|cep_/.test(x.id)); })()")
+    && w.eval("bookBalance('2026-12-10','BA2')")===50000+26400+9700+9850+45000+19000-1800-2500-4800-12000, w.eval("bookBalance('2026-12-10','BA2')"));
+  // 報表多選
+  const sumOf=(b,pids)=>w.eval(`reportEntries('${b}',${JSON.stringify(pids)}).reduce((a,e)=>a+(isIncome(e.kind)?e.amount:-e.amount),0)`);
+  check('報表：兩棟合計＝園後街＋中正路（三種看法）', ['accrual','due','cash'].every(b=>Math.abs(sumOf(b,[Q1,'P2'])-sumOf(b,[Q1])-sumOf(b,['P2']))<1e-6));
+  check('每一筆都標了屬於哪一棟', w.eval(`['accrual','cash'].every(b=>reportEntries(b,['${Q1}','P2']).every(e=>e.pid==='${Q1}'||e.pid==='P2'))`));
+  w.eval("currentPage='report'; render()");
+  check('報表頁：兩棟以上才有物件選擇，預設只看目前這棟（中正路）', !!w.document.querySelector('.rpt-props') && w.eval("rptPids().join()")==='P2' && !txt(w,'#view').includes('各物件收支'));
+  w.eval("click('[data-act=\"rptProp\"][data-v=\"all\"]')");
+  let rv=txt(w,'#view');
+  check('全部合計：各物件收支表、各位置分棟顯示（兩間 101 分開）', rv.includes('各物件收支') && rv.includes('園後街 101') && rv.includes('中正路 101') && rv.includes('2 棟合計'));
+  w.eval(`click('[data-act="rptProp"][data-v="P2"]')`);
+  check('點掉中正路 → 只剩園後街；最後一棟點不掉', w.eval("rptPids().join()")===Q1 && (w.eval(`click('[data-act="rptProp"][data-v="${Q1}"]')`), w.eval("rptPids().join()")===Q1));
+  w.eval(`click('[data-act="rptProp"][data-v="P2"]')`);
+  check('再點中正路加回來', w.eval("rptPids().length")===2);
+  w.eval(`setCurrentProperty('${Q1}')`);
+  check('切換目前物件 → 報表回到只看那一棟', w.eval("rptPids().join()")===Q1);
+  check('Excel 的每月收支是全部物件合計（月份數、淨額合計）', w.eval(`(()=>{ const all=reportEntries('accrual',data.properties.map(p=>p.id)).filter(e=>e.date<=today());
+    const ms=new Set(all.map(e=>e.date.slice(0,7))), net=Math.round(all.reduce((a,e)=>a+(isIncome(e.kind)?e.amount:-e.amount),0)), rows=monthRows('accrual');
+    return rows.length===ms.size && Math.abs(rows.reduce((a,r)=>a+r[r.length-1],0)-net)<=rows.length; })()`));
+  // 存檔、重新開啟
+  await w.eval('flushSave()');
+  const w8=await boot(S, dump(w));
+  check('重新開啟：兩棟都在、園後街的數字一樣、中正路的數字一樣', w8.eval("data.properties.length")===2 && (()=>{ const a=w8.eval(`currentPropertyId='${Q1}'; JSON.stringify(reportEntries('accrual').length)`), b=w.eval(`JSON.stringify(reportEntries('accrual').length)`); return a===b; })()
+    && w8.eval("JSON.stringify(reportEntries('cash',['P2']).map(e=>e.amount))")===w.eval("JSON.stringify(reportEntries('cash',['P2']).map(e=>e.amount))") && w8.eval("bookBalance('2026-12-10','BA2')")===w.eval("bookBalance('2026-12-10','BA2')"));
 
   console.log(ok?'\n全部通過':'\n有失敗'); S.close();
   process.exitCode = ok ? 0 : 1;
