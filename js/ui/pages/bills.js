@@ -1,5 +1,5 @@
 /* =========================================================
-   帳單分頁
+   帳單：表單、類別設定（第 4 階段起列表在「支出」分頁，js/ui/pages/expense.js）
    ========================================================= */
 const BILL_PALETTE = [['#a66d12','#f8ebcf'],['#2b6a99','#dcebf6'],['#6e6458','#ebe5dc'],['#3b7a37','#e0f0dc'],
                       ['#a63f73','#f6dfeb'],['#5b5fa8','#e4e5f6'],['#b2452e','#f8e0d9'],['#2f7d7a','#dbefee']];
@@ -12,47 +12,6 @@ function billChip(tp){
 const billTypeOptions = cur => [...billTypesOf(), ...(cur && !billTypesOf().includes(cur) ? [cur] : [])]
   .map(tp => `<option ${cur===tp?'selected':''}>${esc(tp)}</option>`).join('');
 const billLocs = () => ['全棟', ...locationList()];
-let billType = 'all';
-let [billFrom, billTo] = presetRange('year');
-function renderBills(){
-  const base = expensesOf('bill').filter(b => inRange(b.date, billFrom, billTo));
-  const list = base.filter(b => billType === 'all' || b.type === billType).sort((a,b) => (b.date||'').localeCompare(a.date||''));
-  const total = list.reduce((a,b)=>a+(Number(b.amount)||0),0), paid = list.reduce((a,b)=>a+paidOf(b),0);
-  const allTypes = [...new Set([...billTypesOf(), ...expensesOf('bill').map(b => b.type).filter(Boolean)])];
-  const byType = allTypes.map(tp => [tp, base.filter(b => b.type === tp).reduce((a,b)=>a+(Number(b.amount)||0),0)]).filter(x => x[1] > 0);
-  const rows = list.map(b => {
-    return `
-    <tr>
-      <td>${esc(b.date)}</td><td>${billChip(b.type)}</td><td>${esc(b.location || '全棟')}</td>
-      <td>${b.from || b.to ? `${esc(b.from)} ～ ${esc(b.to)}` : '—'}</td>
-      <td class="num">${b.usage !== '' && b.usage != null ? esc(b.usage) + ' 度' : '—'}</td>
-      <td class="desc-strong">${show(b.vendor)}${b.note ? `<div class="small muted pre">${esc(b.note)}</div>` : ''}</td>
-      <td class="num">${money(b.amount)}</td>
-      <td class="num">${expPaidCell(b)}</td>
-      <td><button class="btn sm" data-act="editBill" data-id="${b.id}">編輯</button></td></tr>`; }).join('');
-  return `
-    <div class="toolbar">
-      <h2>帳單</h2>
-      <button class="btn primary" data-act="newBill">＋ 新增帳單</button>
-    </div>
-    <div class="filter-bar">
-      ${rangeBar('bill', billFrom, billTo, [['month','本月'],['year','今年'],['lastYear','去年'],['all','全部']])}
-      <span class="small muted" style="margin-left:8px">類別</span>
-      <select id="billType" class="tool-select"><option value="all">全部類別</option>${allTypes.map(tp => `<option ${billType===tp?'selected':''}>${esc(tp)}</option>`).join('')}</select>
-      <span class="small muted" style="margin-left:auto">類別可以到「⚙ 設定」新增或刪除</span>
-    </div>
-    <div class="sum-row four">
-      <div>帳單合計<span class="small">（帳單日期 ${rangeText(billFrom, billTo)}${billType === 'all' ? '' : '・' + esc(billType)}）</span><b>${money(total)}</b><span class="small">${list.length} 筆</span></div>
-      <div>已付<b style="color:#2f8a3a">${money(paid)}</b></div>
-      <div>未付<b class="${total-paid>0?'owe-text':''}">${money(total - paid)}</b></div>
-      <div>依類別<span class="small">（點類別可篩選）</span>
-        <span class="type-sum">${byType.length ? byType.map(([tp,v]) => `<button class="type-btn ${billType===tp?'on':''}" data-act="billTypePick" data-v="${esc(tp)}">${billChip(tp)} ${money(v)}</button>`).join('') : '—'}</span></div>
-    </div>
-    ${list.length ? `<div class="tbl-wrap panel-table"><table class="mtable maint-table">
-        <thead><tr><th>帳單日期</th><th>類別</th><th>位置</th><th>帳單期間</th><th class="num">用量</th><th>對象／電號</th><th class="num">金額</th><th class="num">已付金額</th><th></th></tr></thead>
-        <tbody>${rows}</tbody></table></div>`
-      : '<div class="empty">沒有符合的帳單，按右上角「＋ 新增帳單」開始記錄。</div>'}`;
-}
 function openBillForm(b){
   const isNew = !b || !b.id;
   b = b || { date: today(), type: billTypesOf()[0], location:'全棟' };

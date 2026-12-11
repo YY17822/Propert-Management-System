@@ -6,6 +6,7 @@
 //   4. 一筆付款沖兩筆帳單 → 對帳流水帳一筆、現金報表算在付款那天
 //   5. 金額不能比已付的少；刪除付款 → 變回未付；多付的錢留著當未沖銷付款
 //   6. 刪除支出：只付這筆的付款一起刪；也付了別筆的留著（這筆的部分變成未沖銷）
+//   7. 支出分頁（第 4 階段 4a）：類別標籤、子類別／位置／未付清篩選、新增先選類別、編輯開對的表單
 const {JSDOM}=require('jsdom'); const serve=require('./serve'), path=require('path');
 let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  ✘ ')+name, extra); if(!cond) ok=false; };
 (async()=>{
@@ -44,7 +45,7 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   check('轉完記憶體裡沒有 paid，再存一次的支出表也沒有 paid', !w.eval("dNew.expenses.some(m=>'paid' in m)") && !w.eval("toTables(JSON.parse(JSON.stringify(dNew))).expenses.some(r=>'paid' in r)"));
 
   console.log('\n【2】新增支出勾「已付款」→ 自動記一筆全額付款');
-  w=await boot(); w.eval("loadSample(); currentPage='maint'; render(); click('[data-act=\"newMaint\"]')");
+  w=await boot(); w.eval("loadSample(); currentPage='expense'; expCat='maint'; render(); click('[data-act=\"newMaint\"]')");
   check('新增表單有「已付款」勾選，沒有「已付金額」欄位', !!w.document.querySelector('#m_paidNow') && !w.document.querySelector('#m_paid'));
   w.eval("$('#m_date').value='2026-12-08'; $('#m_item').value='換燈泡'; $('#m_amount').value='350'; $('#m_paidNow').checked=true; click('[data-act=\"saveMaint\"]')");
   const mNew=w.eval("data.expenses.find(m=>m.item==='換燈泡').id");
@@ -54,7 +55,7 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   check('勾已付款但沒填金額 → 擋下', w.__alerts.some(a=>a.includes('請先填金額')) && !w.eval("data.expenses.some(m=>m.item==='沒填金額')"));
 
   console.log('\n【3】沒勾 → 未付；列表「付款」→ 分次付');
-  w.eval("closeModal(); currentPage='opex'; render(); click('[data-act=\"newOpex\"]'); $('#o_date').value='2026-12-01'; $('#o_item').value='12 月管理費'; $('#o_amount').value='3000'; click('[data-act=\"saveOpex\"]')");
+  w.eval("closeModal(); currentPage='expense'; expCat='opex'; render(); click('[data-act=\"newOpex\"]'); $('#o_date').value='2026-12-01'; $('#o_item').value='12 月管理費'; $('#o_amount').value='3000'; click('[data-act=\"saveOpex\"]')");
   const oNew=w.eval("data.expenses.find(m=>m.item==='12 月管理費').id");
   check('未付 3,000，列表有「付款」按鈕', E(w,oNew)==='{"paid":0,"left":3000}' && !!w.document.querySelector(`[data-act="openExpPay"][data-id="${oNew}"]`));
   w.eval(`click('[data-act="openExpPay"][data-id="${oNew}"]')`);
@@ -65,7 +66,7 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   check('再付剩下的 2,000 → 付清，兩筆付款', E(w,oNew)==='{"paid":3000,"left":0}' && w.eval(`expPaymentsOf(data.expenses.find(m=>m.id==='${oNew}')).length`)===2);
 
   console.log('\n【4】一筆付款沖兩筆帳單');
-  w.eval("currentPage='bills'; render(); data.expenses.push({id:'bA',category:'bill',type:'電費',location:'全棟',from:'2026-10-01',to:'2026-10-31',date:'2026-11-20',usage:'',amount:1200,vendor:'台電',note:''},{id:'bB',category:'bill',type:'水費',location:'全棟',from:'2026-10-01',to:'2026-11-30',date:'2026-12-05',usage:'',amount:800,vendor:'自來水',note:''}); save(); render()");
+  w.eval("currentPage='expense'; expCat='bill'; render(); data.expenses.push({id:'bA',category:'bill',type:'電費',location:'全棟',from:'2026-10-01',to:'2026-10-31',date:'2026-11-20',usage:'',amount:1200,vendor:'台電',note:''},{id:'bB',category:'bill',type:'水費',location:'全棟',from:'2026-10-01',to:'2026-11-30',date:'2026-12-05',usage:'',amount:800,vendor:'自來水',note:''}); save(); render()");
   w.eval("click('[data-act=\"openExpPay\"][data-id=\"bA\"]'); chg('.ep_chk[data-exp=\"bB\"]',true); chg('#ep_amount','2000'); $('#ep_date').value='2026-12-09'; click('[data-act=\"saveExpPay\"]')");
   check('兩筆帳單都付清', E(w,'bA')==='{"paid":1200,"left":0}' && E(w,'bB')==='{"paid":800,"left":0}', E(w,'bA')+E(w,'bB'));
   const pAB=w.eval("data.expenseAllocations.find(a=>a.expenseId==='bA').paymentId");
@@ -90,7 +91,7 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   check('現金報表：未沖銷的 300 算在管銷「未沖銷付款」', w.eval("reportEntries('cash').filter(e=>e.sub==='未沖銷付款').reduce((a,e)=>a+e.amount,0)")===300);
 
   console.log('\n【6】刪除支出');
-  w.eval("closeModal(); currentPage='bills'; render(); click('[data-act=\"openExpPay\"][data-id=\"bB\"]'); click('[data-act=\"saveExpPay\"]')");
+  w.eval("closeModal(); currentPage='expense'; expCat='bill'; render(); click('[data-act=\"openExpPay\"][data-id=\"bB\"]'); click('[data-act=\"saveExpPay\"]')");
   const pB=w.eval("data.expenseAllocations.find(a=>a.expenseId==='bB').paymentId");
   let conf=''; w.confirm=m=>{ conf=m; return true; };
   w.eval("deleteBill('bB')");
@@ -100,6 +101,36 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   check('付款也付了別筆 → 留著，只拿掉這筆的沖帳（400 變成未沖銷）', w.eval("data.expensePayments.some(p=>p.id==='epXY')") && w.eval("expAllocatedFrom('epXY')")===600 && conf.includes('也付了別的支出'), conf.split('\n').slice(-1)[0]);
   check('存成資料表符合規格', w.eval("validateAll(toTables(JSON.parse(JSON.stringify(data)))).length")===0, w.eval("validateAll(toTables(JSON.parse(JSON.stringify(data)))).slice(0,2).join('；')"));
   check('沒有 JS 錯誤', true);
+
+  console.log('\n【7】支出分頁（第 4 階段 4a）：維護整修、管銷、帳單合成一頁');
+  w=await boot(); w.eval("loadSample(); expFrom=''; expTo=''; currentPage='expense'; render()");
+  const n=c=>w.eval(`expensesOf('${c}').length`), tabs=()=>txt(w,'#tabs');
+  check('分頁列只有「支出」，沒有維護整修、管銷、帳單', tabs().includes('支出') && !tabs().includes('維護整修') && !tabs().includes('管銷') && !tabs().includes('帳單'), tabs());
+  check('類別標籤：全部、維護整修、管銷、帳單，各自的筆數', txt(w,'.exp-cats').replace(/\s/g,'')===`全部${n('maint')+n('opex')+n('bill')}維護整修${n('maint')}管銷${n('opex')}帳單${n('bill')}`, txt(w,'.exp-cats'));
+  check('「全部」列出三類', w.document.querySelectorAll('.exp-table tbody tr').length===n('maint')+n('opex')+n('bill'));
+  w.eval("click('[data-act=\"newExpense\"]')");
+  check('「＋ 新增支出」→ 先選類別（三個按鈕）', !!w.document.querySelector('#modalBox [data-act="newMaint"]') && !!w.document.querySelector('#modalBox [data-act="newOpex"]') && !!w.document.querySelector('#modalBox [data-act="newBill"]'));
+  w.eval("click('#modalBox [data-act=\"newBill\"]')");
+  check('選帳單 → 帳單表單（有帳單期間、用量）', !!w.document.querySelector('#b_from') && !!w.document.querySelector('#b_usage'));
+  w.eval("closeModal(); click('[data-act=\"expCat\"][data-v=\"bill\"]')");
+  check('點「帳單」標籤 → 只列帳單、按鈕變「＋ 新增帳單」、沒有常用樣板', w.document.querySelectorAll('.exp-table tbody tr').length===n('bill') && !!w.document.querySelector('[data-act="newBill"]') && !w.document.querySelector('[data-act="expTemplates"]'));
+  const tp=w.eval("expensesOf('bill')[0].type"), nTp=w.eval(`expensesOf('bill').filter(b=>b.type==='${tp}').length`);
+  w.eval(`chg('#expType','${tp}')`);
+  check('子類別篩選', w.document.querySelectorAll('.exp-table tbody tr').length===nTp, nTp);
+  w.eval("click('[data-act=\"expCat\"][data-v=\"maint\"]')");
+  check('換類別 → 子類別回到全部；維護整修有常用樣板', w.eval('expType')==='all' && w.document.querySelectorAll('.exp-table tbody tr').length===n('maint') && !!w.document.querySelector('[data-act="expTemplates"]'));
+  const loc=w.eval("expensesOf('maint')[0].location"), nLoc=w.eval(`expensesOf('maint').filter(m=>m.location==='${loc}').length`);
+  w.eval(`chg('#expLoc','${loc}')`);
+  check('位置篩選', w.document.querySelectorAll('.exp-table tbody tr').length===nLoc, nLoc);
+  w.eval("click('[data-act=\"newMaint\"]')");
+  check('篩了位置 → 新增維護整修預設那個位置', w.eval("$('#m_location').value")===loc);
+  w.eval("closeModal(); chg('#expLoc','all'); click('[data-act=\"expCat\"][data-v=\"all\"]'); const u=document.querySelector('#expUnpaid'); u.checked=true; u.dispatchEvent(new Event('change',{bubbles:true}))");
+  check('只看未付清', w.document.querySelectorAll('.exp-table tbody tr').length===w.eval("data.expenses.filter(x=>['maint','opex','bill'].includes(x.category)&&unpaidOf(x)>0).length") && w.document.querySelectorAll('.exp-table tbody tr').length>0);
+  const oid=w.eval("expensesOf('opex')[0].id");
+  w.eval(`expUnpaidOnly=false; render(); click('[data-act="editExpense"][data-id="${oid}"]')`);
+  check('編輯 → 依類別打開那一類的表單（管銷）', !!w.document.querySelector('#o_item') && w.eval("$('[data-act=\"saveOpex\"]').dataset.id")===oid);
+  w.eval("closeModal(); click('[data-act=\"expTemplates\"]')");
+  check('「全部」按常用樣板 → 先選維護整修或管銷', !!w.document.querySelector('#modalBox [data-act="openTemplates"]') && !!w.document.querySelector('#modalBox [data-act="openOpexTemplates"]'));
 
   console.log(ok?'\n全部通過':'\n有失敗'); S.close(); process.exit(ok?0:1);
 })();

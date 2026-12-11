@@ -610,7 +610,7 @@ const ALL=[];
   const st38b={}; for(let i=0;i<w2.localStorage.length;i++){ const k=w2.localStorage.key(i); st38b[k]=w2.localStorage.getItem(k); }
   w2=await boot(S, st38b);
   check('在設定裡刪掉後，重新開啟不會再加回來', w2.eval("billTypesOf().join()")==='電費,水費,其他', w2.eval("billTypesOf().join()"));
-  w2.eval("currentPage='bills';render(); openBillForm()");
+  w2.eval("currentPage='expense';render(); openBillForm()");
   check('新增帳單的類別選單', w2.document.querySelector('#modalBox select') !== null);
 
   console.log('\n【39】管銷類別在設定分頁設定');
@@ -620,13 +620,13 @@ const ALL=[];
   check('新增「清潔外包」（按 Enter）', w.eval("opexTypesOf().join()")==='廣告,管理人事,稅費,保險,雜支,其他,清潔外包');
   w.eval("click('[data-act=\"moveOpexType\"][data-v=\"清潔外包\"][data-dir=\"-1\"]')");
   check('上移一格', w.eval("opexTypesOf().join()")==='廣告,管理人事,稅費,保險,雜支,清潔外包,其他');
-  w.eval("currentPage='opex';render(); openOpexForm()");
+  w.eval("currentPage='expense';render(); openOpexForm()");
   check('新增管銷的類別選單有「清潔外包」', [...w.document.querySelectorAll('#o_type option')].map(o=>o.textContent).includes('清潔外包'));
   const used39=w.eval("expensesOf('opex').filter(x=>x.type==='廣告').length");
   conf=''; w.confirm=m=>{ conf=m; return true; };
   w.eval("closeModal(); currentPage='settings';render(); click('[data-act=\"removeOpexType\"][data-v=\"廣告\"]')");
   check('刪除「廣告」：先說明有幾筆在用，舊紀錄保留原本的類別', !w.eval("opexTypesOf().includes('廣告')") && (used39 ? conf.includes(`${used39} 筆管銷`) : true) && w.eval("expensesOf('opex').filter(x=>x.type==='廣告').length")===used39, conf.split('。')[0]);
-  w.eval("currentPage='opex';render(); openOpexForm()");
+  w.eval("currentPage='expense';render(); openOpexForm()");
   check('新增管銷時不能再選「廣告」', ![...w.document.querySelectorAll('#o_type option')].map(o=>o.textContent).includes('廣告'));
 
   console.log('\n【40】已入住的合約：編輯不能改月租、週期、單價、押金');

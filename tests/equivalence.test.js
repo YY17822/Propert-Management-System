@@ -11,9 +11,13 @@ async function boot(file){
   return {w:dom.window, errs, log};
 }
 const PAGES=['room','tenant','meter','water','account','equip','maint','opex','bills','report','recon','notebook','settings'];
+// 第 4 階段起維護整修、管銷、帳單合成「支出」分頁：新版沒有這三頁時切到「支出」（舊版照舊）；跟改結構前比時，這幾頁改比每筆支出的金額、已付
+const EXP_PAGES=['maint','opex','bills'];
+const noExpTabs=h=>process.env.AS_TABLES ? h.replace(/<a data-act="go" data-page="(maint|opex|bills|expense)"[^>]*>[^<]*<\/a>/g,'') : h;   // 分頁列：這幾個分頁不比
+const goPage=p=>EXP_PAGES.includes(p) ? `currentPage=PAGES['${p}']?'${p}':'expense';render()` : `currentPage='${p}';render()`;
 const STEPS=[
  "loadSample()",
- ...PAGES.map(p=>`currentPage='${p}';render()`),
+ ...PAGES.map(goPage),
  "currentPage='tenant';tenantView='history';render()",
  "rptBasis='cash';currentPage='report';render()", "rptBasis='due';render()", "rptBasis='accrual';render()",
  ...['s1','s2','s3','s4','s5'].flatMap(id=>[`openAccount('${id}')`,`openTenantForm(data.tenants.find(t=>t.id==='${id}'))`,`openRates('${id}')`,`openMessage('${id}','overdue')`]),
@@ -40,7 +44,7 @@ const STEPS=[
  "openAccount('s3'); const b=document.querySelector('[data-act=\"editPayDeposit\"]'); if(b) click('[data-act=\"editPayDeposit\"]')",
  "deleteTenant('s2')", "data.tenants.push({id:'Z',name:'Z'}); deleteTenant('Z')",
  "openMessage('s2','overdue')", "click('[data-act=\"go\"][data-page=\"settings\"]')",
- ...PAGES.map(p=>`currentPage='${p}';render()`),
+ ...PAGES.map(goPage),
  "rptBasis='cash';currentPage='report';render()",
 ];
 // 刻意改變的地方（只在跟改結構前的版本比時才會不同）：{ 步驟: [不比的欄位] }
@@ -95,7 +99,7 @@ const textDiff=(a,b)=>{ let i=0; while(i<a.length && a[i]===b[i]) i++; return '�
   let diff=0;
   for(let i=0;i<STEPS.length;i++){
     const snap=x=>{ x.log.length=0; let err=''; try{ x.w.eval(STEPS[i]); }catch(e){ err='THROW:'+e.message; }
-      return JSON.stringify({err, log:x.log.slice(), data:asTables(x.w.eval('JSON.stringify(data)')), view:(process.env.AS_TABLES && x.w.eval('currentPage')==='recon') ? x.w.eval('JSON.stringify({ bal: bookBalance(today()), flows: bankFlows().map(f=>[f.date,f.amt,f.src]) })') : noUnread(sameNames(x.w.document.getElementById('view').innerHTML)), modal:x.w.document.getElementById('modal').className+sameModal(x.w.document.getElementById('modalBox').innerHTML), tabs:noUnread(x.w.document.getElementById('tabs').innerHTML), ver:x.w.document.getElementById('version').textContent}); };
+      return JSON.stringify({err, log:x.log.slice(), data:asTables(x.w.eval('JSON.stringify(data)')), view:(process.env.AS_TABLES && ['maint','opex','bills','expense'].includes(x.w.eval('currentPage'))) ? x.w.eval("JSON.stringify((data.expenses||[].concat(data.maintenance||[],data.opex||[],data.bills||[])).map(x=>[x.id,Number(x.amount)||0,paidOf(x)]).sort())") : (process.env.AS_TABLES && x.w.eval('currentPage')==='recon') ? x.w.eval('JSON.stringify({ bal: bookBalance(today()), flows: bankFlows().map(f=>[f.date,f.amt,f.src]) })') : noUnread(sameNames(x.w.document.getElementById('view').innerHTML)), modal:x.w.document.getElementById('modal').className+sameModal(x.w.document.getElementById('modalBox').innerHTML), tabs:noExpTabs(noUnread(x.w.document.getElementById('tabs').innerHTML)), ver:x.w.document.getElementById('version').textContent}); };
     const strip=j=>process.env.IGNORE_VER?JSON.stringify({...JSON.parse(j),ver:''}):j;
     const known=j=>{ if(!KNOWN_STEPS[i]) return j; const o=JSON.parse(j); KNOWN_STEPS[i].forEach(k=>{ o[k]='（已知差異，不比）'; }); return JSON.stringify(o); };
     const a=known(strip(snap(A))), b=known(strip(snap(B)));

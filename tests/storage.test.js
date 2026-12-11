@@ -15,7 +15,9 @@ async function boot(file, store={}){
 const dump=w=>{ const o={}; for(let i=0;i<w.localStorage.length;i++){ const k=w.localStorage.key(i); o[k]=w.localStorage.getItem(k);} return o; };
 const dropEmptyMeters=d=>{ d=JSON.parse(JSON.stringify(d)); (d.tenants||[]).forEach(t=>{ delete t.lastRoomId; t.roomId=t.roomId||""; });   /* 最後住的房間由入住紀錄推算，不存（第 2 階段起） */ ['meters','waterMeters'].forEach(k=>{ for(const r in d[k]||{}){ const m=d[k][r]; if((m.initial===''||m.initial==null)&&!m.initialDate&&!(m.readings||[]).length) delete d[k][r]; } }); return d; };
 const canon=x=>JSON.stringify(dropEmptyMeters(x),(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
-const PAGES=['room','tenant','meter','water','account','equip','maint','opex','bills','report','recon','notebook','settings'];
+const PAGES=['room','tenant','meter','water','account','equip','expense','report','recon','notebook','settings'];
+// 跨版本比對（新版打開舊版存的資料）：第 4 階段起維護整修、管銷、帳單合成「支出」分頁，兩邊都不比這幾頁的畫面，改比每筆支出的金額、已付（下面 expCore）
+const PAGES_COMMON=PAGES.filter(p=>p!=='expense');
 // 第 2 階段起刻意改的地方：設定頁的收款帳號改寫到銀行帳戶（data-acct），比對畫面時換回舊名稱
 const sameNames=h=>h.replace(/data-acct="bankName"/g,'data-set="bankName"').replace(/data-acct="accountNo"/g,'data-set="bankAccount"').replace(/data-acct="holder"/g,'data-set="bankHolder"');
 const screens=w=>{ const out=[]; for(const p of PAGES){ w.eval(`currentPage='${p}';render()`); out.push(sameNames(w.document.getElementById('view').innerHTML)); }
@@ -26,7 +28,8 @@ const screens=w=>{ const out=[]; for(const p of PAGES){ w.eval(`currentPage='${p
 const noPayBtn=h=>h.replace(/<div><button class="btn sm" data-act="openExpPay" data-id="[^"]*">付款<\/button><\/div>/g,'');
 //   3c 起對帳頁重新設計（依帳戶、不再逐筆打勾、對帳補差額）：對帳頁改比帳上餘額和每一筆金流（日期、金額、來源）
 const reconCore=w=>JSON.stringify({ bal: w.eval('bookBalance(today())'), flows: JSON.parse(w.eval('JSON.stringify(bankFlows().map(f=>[f.date,f.amt,f.src]))')) });
-const screensCore=w=>{ const out=[]; for(const p of PAGES){ w.eval(`currentPage='${p}';render()`); out.push(p==='recon' ? reconCore(w) : noPayBtn(sameNames(w.document.getElementById('view').innerHTML))); }
+const expCore=w=>w.eval("JSON.stringify((data.expenses||[].concat(data.maintenance||[],data.opex||[],data.bills||[])).map(x=>[x.id,Number(x.amount)||0,paidOf(x)]).sort())");
+const screensCore=w=>{ const out=[expCore(w)]; for(const p of PAGES_COMMON){ w.eval(`currentPage='${p}';render()`); out.push(p==='recon' ? reconCore(w) : noPayBtn(sameNames(w.document.getElementById('view').innerHTML))); }
   for(const id of w.eval("data.tenants.map(t=>t.id)")){ w.eval(`openAccount('${id}')`); const q=s=>{ const e=w.document.querySelector('#modalBox '+s); return e?e.innerHTML:''; }; out.push(q('.sum-row')+q('table.items')); } return out; };
 const MUTATE=[
  "loadSample()",

@@ -1,9 +1,7 @@
 /* =========================================================
-   維護整修分頁
+   維護整修：表單、常用樣板（第 4 階段起列表在「支出」分頁，js/ui/pages/expense.js）
    ========================================================= */
 const MAINT_TYPES = ['維修','清潔','耗材','其他'];
-let maintFilter = 'all', maintType = 'all';
-let [maintFrom, maintTo] = presetRange('year');   // 預設看今年
 
 // 類別標籤顏色
 const TYPE_COLORS = { '維修':['#b2452e','#f8e0d9'], '清潔':['#2b6a99','#dcebf6'], '耗材':['#3b7a37','#e0f0dc'], '其他':['#6e6458','#ebe5dc'],
@@ -12,48 +10,6 @@ const typeChip = tp => { const [fg,bg] = TYPE_COLORS[tp] || TYPE_COLORS['其他'
   return `<span class="type-chip" style="color:${fg};background:${bg}">${esc(tp)}</span>`; };
 const typeOptions = cur => [...MAINT_TYPES, ...(cur && !MAINT_TYPES.includes(cur) ? [cur] : [])]
   .map(tp => `<option ${cur===tp?'selected':''}>${tp}</option>`).join('');
-function renderMaint(){
-  const base = expensesOf('maint').filter(m => (maintFilter === 'all' || m.location === maintFilter) && inRange(m.date, maintFrom, maintTo));
-  const list = base.filter(m => maintType === 'all' || m.type === maintType).sort((a,b) => (b.date||'').localeCompare(a.date||''));
-  const allTypes = [...new Set([...MAINT_TYPES, ...expensesOf('maint').map(m => m.type).filter(Boolean)])];
-  const total = list.reduce((a,m)=>a+(Number(m.amount)||0),0), paid = list.reduce((a,m)=>a+paidOf(m),0);
-  // 依類別：用「不篩類別」的資料算，點一下可以切換篩選
-  const byType = allTypes.map(tp => [tp, base.filter(m => m.type === tp).reduce((a,m)=>a+(Number(m.amount)||0),0)]).filter(x => x[1] > 0);
-  const eqName = id => { const e = data.equipment.find(x => x.id === id); return e ? e.name : ''; };
-  const rows = list.map(m => {
-    return `
-    <tr>
-      <td>${esc(m.date)}</td><td>${esc(m.location)}</td><td>${typeChip(m.type)}</td>
-      <td class="desc-strong"><b>${esc(m.item)}</b>${m.equipmentId && eqName(m.equipmentId) ? `<div class="small muted">設備：${esc(eqName(m.equipmentId))}</div>` : ''}
-        ${m.note ? `<div class="small muted pre">${esc(m.note)}</div>` : ''}</td>
-      <td>${show(m.vendor)}</td>
-      <td class="num">${money(m.amount)}</td>
-      <td class="num">${expPaidCell(m)}</td>
-      <td><button class="btn sm" data-act="editMaint" data-id="${m.id}">編輯</button></td></tr>`; }).join('');
-  return `
-    <div class="toolbar">
-      <h2>維護整修</h2>
-      <select id="maintFilter" class="tool-select"><option value="all">全部位置</option>${locationList().map(l => `<option ${maintFilter===l?'selected':''}>${l}</option>`).join('')}</select>
-      <button class="btn" data-act="openTemplates">📋 常用樣板（${templatesOf('maint').length}）</button>
-      <button class="btn primary" data-act="newMaint">＋ 新增紀錄</button>
-    </div>
-    <div class="filter-bar">
-      ${rangeBar('maint', maintFrom, maintTo, [['month','本月'],['year','今年'],['lastYear','去年'],['all','全部']])}
-      <span class="small muted" style="margin-left:8px">類別</span>
-      <select id="maintType" class="tool-select"><option value="all">全部類別</option>${allTypes.map(tp => `<option ${maintType===tp?'selected':''}>${tp}</option>`).join('')}</select>
-    </div>
-    <div class="sum-row four">
-      <div>開銷合計<span class="small">（${rangeText(maintFrom, maintTo)}${maintFilter === 'all' ? '' : '・' + esc(maintFilter)}${maintType === 'all' ? '' : '・' + esc(maintType)}）</span><b>${money(total)}</b><span class="small">${list.length} 筆</span></div>
-      <div>已付<b style="color:#2f8a3a">${money(paid)}</b></div>
-      <div>未付<b class="${total-paid>0?'owe-text':''}">${money(total - paid)}</b></div>
-      <div>依類別<span class="small">（點類別可篩選）</span>
-        <span class="type-sum">${byType.length ? byType.map(([tp,v]) => `<button class="type-btn ${maintType===tp?'on':''}" data-act="maintTypePick" data-v="${tp}">${typeChip(tp)} ${money(v)}</button>`).join('') : '—'}</span></div>
-    </div>
-    ${list.length ? `<div class="tbl-wrap panel-table"><table class="mtable maint-table">
-        <thead><tr><th>日期</th><th>位置</th><th>類別</th><th>項目</th><th>廠商</th><th class="num">金額</th><th class="num">已付金額</th><th></th></tr></thead>
-        <tbody>${rows}</tbody></table></div>`
-      : '<div class="empty">沒有符合的紀錄，按右上角「＋ 新增紀錄」開始記錄，或從「常用樣板」直接帶入。</div>'}`;
-}
 function equipOptions(loc, selected){
   const list = data.equipment.filter(e => e.location === loc);
   return `<option value="">（不指定）</option>` + list.map(e =>
@@ -62,7 +18,7 @@ function equipOptions(loc, selected){
 // 新增／編輯紀錄（m.fromTemplate：從樣板帶入時的預設值）
 function openMaintForm(m){
   const isNew = !m || !m.id;
-  m = m || { location: maintFilter === 'all' ? locationList()[0] : maintFilter, date: today(), type:'維修' };
+  m = m || { location: expLoc !== 'all' && locationList().includes(expLoc) ? expLoc : locationList()[0], date: today(), type:'維修' };   // 支出分頁篩了位置就預設那裡
   openModal(`
     <h3>${isNew ? '新增維護整修紀錄' : '編輯紀錄'}</h3>
     ${isNew && templatesOf('maint').length ? `

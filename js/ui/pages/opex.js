@@ -1,5 +1,5 @@
 /* =========================================================
-   管銷分頁
+   管銷：表單、常用樣板、類別設定（第 4 階段起列表在「支出」分頁，js/ui/pages/expense.js）
    ========================================================= */
 // 類別在「設定」分頁可以新增、刪除、排序（opexTypesOf）；原本的六個類別維持固定顏色，新增的依順序配色
 const OPEX_COLORS = { '廣告':['#a63f73','#f6dfeb'], '管理人事':['#2b6a99','#dcebf6'], '稅費':['#8a5a12','#f6e9cf'],
@@ -10,47 +10,7 @@ const opexChip = tp => { const idx = opexTypesOf().filter(t => !OPEX_COLORS[t]).
   return `<span class="type-chip" style="color:${fg};background:${bg}">${esc(tp)}</span>`; };
 const opexTypeOptions = cur => [...opexTypesOf(), ...(cur && !opexTypesOf().includes(cur) ? [cur] : [])]
   .map(tp => `<option ${cur===tp?'selected':''}>${esc(tp)}</option>`).join('');
-let opexType = 'all';
-let [opexFrom, opexTo] = presetRange('year');   // 預設看今年
 
-function renderOpex(){
-  const base = expensesOf('opex').filter(x => inRange(x.date, opexFrom, opexTo));
-  const list = base.filter(x => opexType === 'all' || x.type === opexType).sort((a,b) => (b.date||'').localeCompare(a.date||''));
-  const total = list.reduce((a,x)=>a+(Number(x.amount)||0),0), paid = list.reduce((a,x)=>a+paidOf(x),0);
-  const allTypes = [...new Set([...opexTypesOf(), ...expensesOf('opex').map(x => x.type).filter(Boolean)])];
-  const byType = allTypes.map(tp => [tp, base.filter(x => x.type === tp).reduce((a,x)=>a+(Number(x.amount)||0),0)]).filter(x => x[1] > 0);
-  const rows = list.map(x => {
-    return `
-    <tr>
-      <td>${esc(x.date)}</td><td>${opexChip(x.type)}</td>
-      <td class="desc-strong"><b>${esc(x.item)}</b>${x.note ? `<div class="small muted pre">${esc(x.note)}</div>` : ''}</td>
-      <td>${show(x.vendor)}</td>
-      <td class="num">${money(x.amount)}</td>
-      <td class="num">${expPaidCell(x)}</td>
-      <td><button class="btn sm" data-act="editOpex" data-id="${x.id}">編輯</button></td></tr>`; }).join('');
-  return `
-    <div class="toolbar">
-      <h2>管銷</h2>
-      <button class="btn" data-act="openOpexTemplates">📋 常用樣板（${templatesOf('opex').length}）</button>
-      <button class="btn primary" data-act="newOpex">＋ 新增紀錄</button>
-    </div>
-    <div class="filter-bar">
-      ${rangeBar('opex', opexFrom, opexTo, [['month','本月'],['year','今年'],['lastYear','去年'],['all','全部']])}
-      <span class="small muted" style="margin-left:8px">類別</span>
-      <select id="opexType" class="tool-select"><option value="all">全部類別</option>${allTypes.map(tp => `<option ${opexType===tp?'selected':''}>${tp}</option>`).join('')}</select>
-    </div>
-    <div class="sum-row four">
-      <div>管銷合計<span class="small">（${rangeText(opexFrom, opexTo)}${opexType === 'all' ? '' : '・' + esc(opexType)}）</span><b>${money(total)}</b><span class="small">${list.length} 筆</span></div>
-      <div>已付<b style="color:#2f8a3a">${money(paid)}</b></div>
-      <div>未付<b class="${total-paid>0?'owe-text':''}">${money(total - paid)}</b></div>
-      <div>依類別<span class="small">（點類別可篩選）</span>
-        <span class="type-sum">${byType.length ? byType.map(([tp,v]) => `<button class="type-btn ${opexType===tp?'on':''}" data-act="opexTypePick" data-v="${tp}">${opexChip(tp)} ${money(v)}</button>`).join('') : '—'}</span></div>
-    </div>
-    ${list.length ? `<div class="tbl-wrap panel-table"><table class="mtable maint-table">
-        <thead><tr><th>日期</th><th>類別</th><th>項目</th><th>對象／廠商</th><th class="num">金額</th><th class="num">已付金額</th><th></th></tr></thead>
-        <tbody>${rows}</tbody></table></div>`
-      : '<div class="empty">沒有符合的紀錄，按右上角「＋ 新增紀錄」開始記錄，或從「常用樣板」直接帶入。</div>'}`;
-}
 function openOpexForm(x){
   const isNew = !x || !x.id;
   x = x || { date: today(), type: opexTypesOf()[0] };

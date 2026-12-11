@@ -9,9 +9,7 @@ const PAGES = {
   water:  { title:'水表',   render: () => renderMeterPage('water') },
   account:{ title:'帳款',   render: renderAccount },
   equip:  { title:'設備',   render: renderEquip },
-  maint:  { title:'維護整修', render: renderMaint },
-  opex:   { title:'管銷',   render: renderOpex },
-  bills:  { title:'帳單',   render: renderBills },
+  expense:{ title:'支出',   render: renderExpense },        // 第 4 階段：維護整修、管銷、帳單合成一個分頁
   report: { title:'報表',   render: renderReport },
   recon:  { title:'對帳',   render: renderRecon },
   notebook:{ title:'📒', tip:'筆記本', render: renderNotebook },
@@ -79,9 +77,13 @@ const ACTIONS = {
   unscrapEquip: el => unscrapEquip(el.dataset.id),
   deleteEquip:  el => deleteEquip(el.dataset.id),
   newMaint:     () => openMaintForm(),
-  maintRange:   el => { [maintFrom, maintTo] = presetRange(el.dataset.v); render(); },
+  expRange:     el => { [expFrom, expTo] = presetRange(el.dataset.v); render(); },
+  expCat:       el => { expCat = el.dataset.v; expType = 'all'; render(); },
+  expTypePick:  el => { expType = expType === el.dataset.v ? 'all' : el.dataset.v; render(); },
+  newExpense:   () => openNewExpense(),
+  editExpense:  el => openExpenseForm(el.dataset.id),
+  expTemplates: () => openExpTemplates(),
   equipRange:   el => { [equipFrom, equipTo] = presetRange(el.dataset.v); render(); },
-  maintTypePick:el => { maintType = maintType === el.dataset.v ? 'all' : el.dataset.v; render(); },
   rptRange:     el => { [rptFrom, rptTo] = presetRange(el.dataset.v); render(); },
   rptBasis:     el => { rptBasis = el.dataset.v; render(); },
   newAdj:       () => openAdjForm(),
@@ -95,8 +97,6 @@ const ACTIONS = {
   saveReconSettle: () => saveRecon(true),
   deleteRecon:  el => confirmDeleteRecon(el.dataset.id),
   ledgerReset:  () => { ledgerFrom = ''; ledgerTo = ''; render(); },
-  billRange:    el => { [billFrom, billTo] = presetRange(el.dataset.v); render(); },
-  billTypePick: el => { billType = billType === el.dataset.v ? 'all' : el.dataset.v; render(); },
   newBill:      () => openBillForm(),
   editBill:     el => openBillForm(data.expenses.find(b => b.id === el.dataset.id)),
   saveBill:     el => saveBill(el.dataset.id),
@@ -107,8 +107,6 @@ const ACTIONS = {
   addOpexType:  () => addOpexType(),
   removeOpexType: el => removeOpexType(el.dataset.v),
   moveOpexType: el => moveOpexType(el.dataset.v, Number(el.dataset.dir)),
-  opexRange:    el => { [opexFrom, opexTo] = presetRange(el.dataset.v); render(); },
-  opexTypePick: el => { opexType = opexType === el.dataset.v ? 'all' : el.dataset.v; render(); },
   newOpex:      () => openOpexForm(),
   editOpex:     el => openOpexForm(data.expenses.find(x => x.id === el.dataset.id)),
   saveOpex:     el => saveOpex(el.dataset.id),
@@ -207,18 +205,15 @@ document.addEventListener('change', e => {
   if(el.id === 'equipFilter'){ equipFilter = el.value; render(); return; }
   if(el.id === 'equipShowScrapped'){ equipShowScrapped = el.checked; render(); return; }
   if(el.id === 'equipSumWithScrapped'){ equipSumWithScrapped = el.checked; render(); return; }
-  if(el.id === 'maintFilter'){ maintFilter = el.value; render(); return; }
-  if(el.id === 'maintFrom'){ maintFrom = el.value; render(); return; }
-  if(el.id === 'maintTo'){ maintTo = el.value; render(); return; }
-  if(el.id === 'maintType'){ maintType = el.value; render(); return; }
-  if(el.id === 'opexFrom'){ opexFrom = el.value; render(); return; }
-  if(el.id === 'opexTo'){ opexTo = el.value; render(); return; }
-  if(el.id === 'opexType'){ opexType = el.value; render(); return; }
+  if(el.id === 'expFrom'){ expFrom = el.value; render(); return; }        // 支出分頁的篩選
+  if(el.id === 'expTo'){ expTo = el.value; render(); return; }
+  if(el.id === 'expType'){ expType = el.value; render(); return; }
+  if(el.id === 'expLoc'){ expLoc = el.value; render(); return; }
+  if(el.id === 'expUnpaid'){ expUnpaidOnly = el.checked; render(); return; }
   if(el.id === 'rptFrom'){ rptFrom = el.value; render(); return; }
   if(el.id === 'r_kind' || el.id === 'r_depTo'){ updateRefundForm(); return; }
   if(el.id === 'r_lease'){ pickRefundLease(); return; }
   if(el.id === 'sg_startDate' || el.id === 'sg_endDate'){ updateSignRooms(); return; }
-  if(el.id === 'billFrom'){ billFrom = el.value; render(); return; }
   if(el.dataset.bank){ const a = bankAccountById(reconAccount || defaultAccountId()), k = el.dataset.bank;   // 對帳：起始日、期初餘額 → 目前對帳的帳戶
     if(k === 'openingBalance') a.openingBalance = Number(el.value)||0; else a.openingDate = el.value; save(); render(); return; }
   if(el.dataset.acct){ receivingAccount()[el.dataset.acct] = el.value; save(); render(); return; }   // 設定：收款帳號 → 收款帳戶
@@ -227,8 +222,6 @@ document.addEventListener('change', e => {
   if(el.id === 'ledgerFrom'){ ledgerFrom = el.value; render(); return; }
   if(el.id === 'ledgerTo'){ ledgerTo = el.value; render(); return; }
   if(el.id === 'reconAccount'){ reconAccount = el.value; reconAdjIds = []; render(); return; }
-  if(el.id === 'billTo'){ billTo = el.value; render(); return; }
-  if(el.id === 'billType'){ billType = el.value; render(); return; }
   if(el.id === 'rptTo'){ rptTo = el.value; render(); return; }
   if(el.id === 'o_template'){ applyOpexTemplate(el.value); return; }
   if(el.dataset.set){ saveSetting(el); render(); return; }
