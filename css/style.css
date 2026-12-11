@@ -310,3 +310,32 @@ dt{color:var(--muted)} dd{margin:0}
 .row-acts .btn + .btn{ margin-top:4px; }
 /* 換表紀錄：淡色底，跟一般抄表區分 */
 .swap-row td{ background:#f6f1e7; }
+/* 第 4 階段 4d-2：目前物件、物件／房間／銀行帳戶管理 */
+.prop-select{flex-shrink:0;max-width:180px;font:inherit;font-size:14px;padding:5px 8px;border:1px solid var(--line-strong);border-radius:8px;background:var(--panel);color:var(--ink);cursor:pointer}
+.prop-select.hidden{display:none}
+.table-scroll{overflow-x:auto}
+.table-scroll table{width:100%;border-collapse:collapse;font-size:14px}
+.table-scroll th,.table-scroll td{padding:6px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+.table-scroll td.center{text-align:center}
+.table-scroll td.nowrap{white-space:nowrap;text-align:right}
+.table-scroll tr.row-on td{background:var(--panel)}
+.table-scroll tr.muted td{color:var(--muted)}
+.room-admin input.room-code{width:80px}
+.room-admin input.room-rent{width:90px}
+.room-admin select,.room-admin input{font:inherit;padding:4px 6px;border:1px solid var(--line-strong);border-radius:6px}
+.bank-row{align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}
+.bank-row.muted{opacity:.65}
+@media (max-width:700px){ .prop-select{max-width:140px} }
+.bank-row{display:block}
+.bank-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px}
+.bank-meta .btn{margin-left:auto}
+.inline-field .btn{white-space:nowrap;flex-shrink:0}
+@media (max-width:700px){
+  .room-admin input.room-code{width:50px}
+  .room-admin input.room-rent{width:56px}
+  .room-admin select{width:66px;padding:4px 2px}
+  .room-admin th,.room-admin td{padding:5px 2px;font-size:13px}
+  .room-admin td.nowrap .btn{padding:3px 6px}
+  .inline-field{flex-wrap:wrap}
+  .inline-field input{min-width:140px}
+}

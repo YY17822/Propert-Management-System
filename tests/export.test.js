@@ -11,7 +11,7 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
     w.URL.createObjectURL=b=>{ downloads.push(b); return 'blob:x'; }; w.URL.revokeObjectURL=()=>{}; }});
   await new Promise(r=>dom.window.addEventListener('load',r)); await dom.window.appReady; const w=dom.window;
   w.eval("var click=s=>document.querySelector(s).dispatchEvent(new MouseEvent('click',{bubbles:true}));");
-  w.eval("loadSample(); currentPage='settings'; render()");
+  w.eval("loadSample(); currentPage='settings'; settingsView='system'; render()");   // 4d-2 起備份與匯出在「全系統設定」
   const readBlob=(b,how)=>new Promise(r=>{ const fr=new w.FileReader(); fr.onload=()=>r(fr.result); fr[how](b); });
   const txt=s=>{ const e=w.document.querySelector(s); return e?e.textContent.replace(/\s+/g,' '):''; };
   check('設定頁有「備份與匯出」兩個按鈕', !!w.document.querySelector('[data-act="exportJson"]') && !!w.document.querySelector('[data-act="exportExcel"]') && txt('#view').includes('備份與匯出'));
@@ -103,7 +103,7 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   let r1=await bootWith({...store, 'suite:payments':'{壞掉了'});
   check('收款壞掉 → 唯讀', r1.eval('StoreState.mode')==='readonly');
   check('讀取失敗的說明有「從備份還原」', tx(r1,'#modalBox').includes('如果有之前正常的備份檔') && !!r1.document.querySelector('#modalBox [data-act="restoreBackup"]'));
-  r1.eval("closeModal(); currentPage='settings'; render()");
+  r1.eval("closeModal(); currentPage='settings'; settingsView='system'; render()");
   check('唯讀時「從備份還原」按鈕可以按', !r1.document.querySelector('#view [data-act="restoreBackup"]').disabled);
   r1.__f=new r1.File([jsonText],'好的備份.json',{type:'application/json'}); await r1.eval('readRestoreFile(__f)');
   check('確認視窗：說明會連讀不進來的表一起覆蓋，收款標「讀不進來」', tx(r1,'#modalBox').includes('還原會連這幾張一起用備份的內容覆蓋') && /收款\s*\d+\s*讀不進來/.test(tx(r1,'#modalBox')));
@@ -133,7 +133,7 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   check('之後再用完整的備份還原 → 全部回來', JSON.stringify(r4.eval('toTables(data)'))===backupTables && r4.eval('StoreState.mode')==='normal');
   console.log('\n【收款帳戶（第 2 階段：收款帳號、期初改記在銀行帳戶）】');
   const r5=await bootWith(store);
-  r5.eval("currentPage='settings'; render(); const el=document.querySelector('[data-acct=\"accountNo\"]'); el.value='999-888-777'; el.dispatchEvent(new Event('change',{bubbles:true}))");
+  r5.eval("currentPage='settings'; settingsView='prop'; render(); const el=document.querySelector('[data-acct=\"accountNo\"]'); el.value='999-888-777'; el.dispatchEvent(new Event('change',{bubbles:true}))");
   check('設定頁改帳號 → 存進收款帳戶，不在設定裡', r5.eval('receivingAccount().accountNo')==='999-888-777' && !('bankAccount' in r5.eval('data.settings')));
   r5.eval("openMessage('s2','overdue')");
   check('催繳訊息的 {收款帳號} 用新的帳號', tx(r5,'#modalBox').includes('999-888-777'), tx(r5,'#modalBox').match(/匯款至：[^ ]* [^ ]*/)?.[0]);

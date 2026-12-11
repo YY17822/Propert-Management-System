@@ -2,20 +2,36 @@
    設定分頁
    ========================================================= */
 function renderSettings(){
-  const st = settingsOf(), ba = receivingAccount();
-  const sample = data.tenants.find(t => !t.archived && t.roomId);
+  const st = settingsOf(), p = currentProperty();
+  const sample = tenantsHere().find(t => !t.archived && t.roomId);
   const chips = PLACEHOLDERS.map(([k,d]) => `<button class="ph-chip" data-act="insertPh" data-v="${k}" title="${d}">${k}</button>`).join('');
-  return `
-    <div class="toolbar"><h2>設定</h2></div>
-    <div class="person-grid settings-grid">
+  const seg = `<span class="seg"><button class="${settingsView === 'prop' ? 'on' : ''}" data-act="settingsView" data-v="prop">🏠 ${esc(p.name)} 的設定</button>`
+    + `<button class="${settingsView === 'system' ? 'on' : ''}" data-act="settingsView" data-v="system">🌐 全系統設定</button></span>`;
+  // 第 4 階段 4d-2：設定分成「這棟的設定」（物件資料、收款帳戶、房間、提醒、訊息、類別）和「全系統設定」（物件、銀行帳戶、備份）
+  if(settingsView === 'system') return `
+    <div class="toolbar"><h2>設定</h2>${seg}</div>
+    <div class="person-grid settings-grid">${propertiesCard()}${bankAccountsCard()}
       <div class="person">
-        <div class="section" style="margin-top:0">收款帳號（會放進訊息的 {收款帳號}）</div>
-        <div class="form">
-          <label>銀行<input data-acct="bankName" value="${esc(ba.bankName)}" placeholder="例如：台灣銀行（004）"></label>
-          <label>帳號<input data-acct="accountNo" value="${esc(ba.accountNo)}"></label>
-          <label class="full">戶名<input data-acct="holder" value="${esc(ba.holder)}"></label>
+        <div class="section" style="margin-top:0">備份與匯出</div>
+        <div class="form-actions" style="justify-content:flex-start;margin:4px 0 10px">
+          <button class="btn primary" data-act="exportJson">⬇ 匯出備份（JSON）</button>
+          <button class="btn" data-act="exportExcel">⬇ 匯出 Excel</button>
+          <button class="btn" data-act="restoreBackup">⬆ 從備份還原</button>
         </div>
-        <div class="section">提醒時機</div>
+        <div class="small" style="line-height:1.7">
+          <b>匯出備份（JSON）</b>：完整保存每一筆資料，之後可以用來還原。<br>
+          <b>匯出 Excel</b>：給人看的，程式打不開時也能查帳（帳款總覽、應收明細、每月收支，加上每一張原始資料表）。不能拿來還原。<br>
+          <b>從備份還原</b>：選之前匯出的 JSON 備份檔，確認後用它取代目前的資料。<br>
+          <span class="muted">上傳的合約書、照片只有清單，不含檔案本身，請另外保存原檔。<br>
+          建議每月收完租、對完帳後匯出一次，電腦和雲端硬碟各存一份；每年 12 月那份永久保留。</span>
+        </div>
+      </div>
+    </div>`;
+  return `
+    <div class="toolbar"><h2>設定</h2>${seg}</div>
+    <div class="person-grid settings-grid">${propertyInfoCard()}${roomsCard()}
+      <div class="person">
+        <div class="section" style="margin-top:0">提醒時機</div>
         <div class="form">
           <label>應收日前幾天開始提醒<input type="number" min="0" data-set="remindDaysBefore" value="${esc(st.remindDaysBefore)}"></label>
           <label>超過應收日幾天開始催繳<input type="number" min="1" data-set="overdueDaysAfter" value="${esc(st.overdueDaysAfter)}"></label>
@@ -35,7 +51,7 @@ function renderSettings(){
         </div>
       </div>
       <div class="person">
-        <div class="section" style="margin-top:0">帳單類別（「帳單」分頁用）</div>
+        <div class="section" style="margin-top:0">帳單類別（支出分頁的帳單用）</div>
         <div class="small muted">新增帳單時可以選的類別，順序就是下拉選單的順序。</div>
         <div class="type-list">${billTypesOf().map((tp, i, arr) => `
           <div class="type-row">${billChip(tp)}
@@ -45,9 +61,8 @@ function renderSettings(){
               <button class="btn sm danger" data-act="removeBillType" data-v="${esc(tp)}">刪除</button></span></div>`).join('')}</div>
         <div class="inline-field" style="margin-top:8px"><input id="newBillType" class="tool-select" placeholder="新類別，例如：瓦斯費、網路費" style="flex:1">
           <button class="btn sm primary" data-act="addBillType">＋ 新增類別</button></div>
-      </div>
-      <div class="person">
-        <div class="section" style="margin-top:0">管銷類別（「管銷」分頁用）</div>
+      </div>      <div class="person">
+        <div class="section" style="margin-top:0">管銷類別（支出分頁的管銷用）</div>
         <div class="small muted">新增管銷、管銷樣板時可以選的類別，順序就是下拉選單的順序。</div>
         <div class="type-list">${opexTypesOf().map((tp, i, arr) => `
           <div class="type-row">${opexChip(tp)}
@@ -57,21 +72,6 @@ function renderSettings(){
               <button class="btn sm danger" data-act="removeOpexType" data-v="${esc(tp)}">刪除</button></span></div>`).join('')}</div>
         <div class="inline-field" style="margin-top:8px"><input id="newOpexType" class="tool-select" placeholder="新類別，例如：清潔外包、記帳費" style="flex:1">
           <button class="btn sm primary" data-act="addOpexType">＋ 新增類別</button></div>
-      </div>
-      <div class="person">
-        <div class="section" style="margin-top:0">備份與匯出</div>
-        <div class="form-actions" style="justify-content:flex-start;margin:4px 0 10px">
-          <button class="btn primary" data-act="exportJson">⬇ 匯出備份（JSON）</button>
-          <button class="btn" data-act="exportExcel">⬇ 匯出 Excel</button>
-          <button class="btn" data-act="restoreBackup">⬆ 從備份還原</button>
-        </div>
-        <div class="small" style="line-height:1.7">
-          <b>匯出備份（JSON）</b>：完整保存每一筆資料，之後可以用來還原。<br>
-          <b>匯出 Excel</b>：給人看的，程式打不開時也能查帳（帳款總覽、應收明細、每月收支，加上每一張原始資料表）。不能拿來還原。<br>
-          <b>從備份還原</b>：選之前匯出的 JSON 備份檔，確認後用它取代目前的資料。<br>
-          <span class="muted">上傳的合約書、照片只有清單，不含檔案本身，請另外保存原檔。<br>
-          建議每月收完租、對完帳後匯出一次，電腦和雲端硬碟各存一份；每年 12 月那份永久保留。</span>
-        </div>
       </div>
     </div>`;
 }

@@ -31,7 +31,9 @@ const reconCore=w=>JSON.stringify({ bal: w.eval('bookBalance(today())'), flows: 
 const expCore=w=>w.eval("JSON.stringify((data.expenses||[].concat(data.maintenance||[],data.opex||[],data.bills||[])).filter(x=>x.category!=='equipment').map(x=>[x.id,Number(x.amount)||0,paidOf(x)]).sort())");
 // 4c 起按鈕、選項的值是房間編號（room:101），畫面顯示的房號不變：跨版本比對時換回房號
 const noRoomId=h=>h.replace(/"room:([^"]*)"/g,'"$1"');
-const screensCore=w=>{ const out=[expCore(w)]; for(const p of PAGES_COMMON){ w.eval(`currentPage='${p}';render()`); out.push(p==='recon' ? reconCore(w) : noRoomId(noPayBtn(sameNames(w.document.getElementById('view').innerHTML)))); }
+// 4d-2 起設定頁分成這棟／全系統、多了物件、房間、銀行帳戶管理：跨版本比對時，設定頁改比設定的值和收款帳號
+const SETTINGS_CORE="JSON.stringify((s=>[s.remindDaysBefore,s.overdueDaysAfter,s.leaseRemindDays,s.tplUpcoming,s.tplOverdue,s.billTypes,s.opexTypes,...(typeof receivingAccount==='function'?(a=>[a.bankName,a.accountNo,a.holder])(receivingAccount()):[s.bankName,s.bankAccount,s.bankHolder])])(settingsOf()))";
+const screensCore=w=>{ const out=[expCore(w)]; for(const p of PAGES_COMMON){ w.eval(`currentPage='${p}';render()`); out.push(p==='recon' ? reconCore(w) : p==='settings' ? w.eval(SETTINGS_CORE) : noRoomId(noPayBtn(sameNames(w.document.getElementById('view').innerHTML)))); }
   for(const id of w.eval("data.tenants.map(t=>t.id)")){ w.eval(`openAccount('${id}')`); const q=s=>{ const e=w.document.querySelector('#modalBox '+s); return e?e.innerHTML:''; }; out.push(q('.sum-row')+q('table.items')); } return out; };
 const MUTATE=[
  "loadSample(); var RM=no=>typeof roomIdOf==='function'?roomIdOf(no):no;",   // 4c 起房間用編號（room:房號），舊版用房號

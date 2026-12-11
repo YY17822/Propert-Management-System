@@ -152,6 +152,17 @@ const ACTIONS = {
   deleteRefund: el => deleteRefund(el.dataset.id, el.dataset.tenant),
   accountMonth: el => { const n = Number(el.dataset.v); accountMonth = n === 0 ? today().slice(0,7) : shiftMonth(accountMonth, n); render(); },
   loadSample:   () => loadSample(),
+  // 物件、房間、銀行帳戶（第 4 階段 4d-2）
+  settingsView: el => { settingsView = el.dataset.v; render(); },
+  switchProperty: el => setCurrentProperty(el.dataset.id),
+  openPropertyForm: () => openPropertyForm(),
+  saveProperty: () => saveProperty(),
+  deleteProperty: el => deleteProperty(el.dataset.id),
+  addRoom:      () => addRoom(),
+  moveRoom:     el => moveRoom(el.dataset.id, Number(el.dataset.dir)),
+  deleteRoom:   el => deleteRoom(el.dataset.id),
+  addBankAccount: () => addBankAccount(),
+  deleteBankAccount: el => deleteBankAccount(el.dataset.id),
   addPayment:   el => addPayment(el.dataset.id),
   applyPending:    el => doApplyPending(el.dataset.id, el.dataset.charge),
   applyAllPending: el => doApplyPending(el.dataset.id),
@@ -217,6 +228,11 @@ document.addEventListener('change', e => {
   if(el.dataset.bank){ const a = bankAccountById(reconAccount || defaultAccountId()), k = el.dataset.bank;   // 對帳：起始日、期初餘額 → 目前對帳的帳戶
     if(k === 'openingBalance') a.openingBalance = Number(el.value)||0; else a.openingDate = el.value; save(); render(); return; }
   if(el.dataset.acct){ receivingAccount()[el.dataset.acct] = el.value; save(); render(); return; }   // 設定：收款帳號 → 收款帳戶
+  if(el.id === 'propSel'){ setCurrentProperty(el.value); return; }                    // 上方：切換目前物件（4d-2）
+  if(el.dataset.prop){ savePropertyField(el); return; }                               // 設定：這棟的名稱、地址、收款帳戶
+  if(el.dataset.roomF){ saveRoomField(el); return; }                                  // 設定：房間
+  if(el.dataset.baf){ saveBankField(el); return; }                                    // 設定：銀行帳戶
+  if(el.id === 'sg_room'){ const r = roomById(el.value); if(r && r.defaultRent != null && $('#sg_rent').value === '') $('#sg_rent').value = r.defaultRent; return; }   // 簽約選房間：帶入標準月租
   if(el.id === 'reconDate'){ reconDate = el.value || today(); render(); return; }
   if(el.id === 'reconBank'){ reconBankInput = el.value; render(); return; }
   if(el.id === 'ledgerFrom'){ ledgerFrom = el.value; render(); return; }
@@ -258,12 +274,15 @@ document.addEventListener('focusin', e => { if(e.target.classList && e.target.cl
 document.addEventListener('keydown', e => {
   if(e.key === 'Enter' && e.target.id === 'newBillType'){ addBillType(); return; }
   if(e.key === 'Enter' && e.target.id === 'newOpexType'){ addOpexType(); return; }
+  if(e.key === 'Enter' && e.target.id === 'newRoomCode' && !blockedInput(e.target)){ addRoom(); return; }
+  if(e.key === 'Enter' && e.target.id === 'newBankName' && !blockedInput(e.target)){ addBankAccount(); return; }
   if(e.key === 'Enter' && (e.target.id === 'login_email' || e.target.id === 'login_pw')){ doLogin(); return; }
   if(e.key === 'Enter' && e.target.id && e.target.id.startsWith('mv_')) addReading(e.target.dataset.kind, e.target.dataset.meter);
 });
 // 啟動：先確認登入 → 從儲存層讀入資料（非同步）→ 把舊資料轉換的結果存回去 → 畫面
 async function startApp(){
   data = await load();
+  loadCurrentProperty();                            // 這台裝置上次看的物件（4d-2）
   if(canWrite()) save();                            // 把舊資料轉換的結果存回去（唯讀時不存）
   renderUserChip();
   render();
