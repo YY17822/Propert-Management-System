@@ -166,6 +166,10 @@ const ACTIONS = {
   loadSample:   () => loadSample(),
   // 物件、房間、銀行帳戶（第 4 階段 4d-2）
   settingsView: el => { settingsView = el.dataset.v; render(); },
+  // 異動紀錄、已刪除的資料（第 5 階段 5b；只是查看）
+  openAudit:    el => { auditView = el.dataset.v || 'log'; auditAction = 'all'; auditTable = 'all'; auditQuery = ''; openAudit(); },
+  auditView:    el => { auditView = el.dataset.v; auditLimit = 100; renderAudit(); },
+  auditMore:    () => { auditLimit += 100; renderAudit(); },
   switchProperty: el => setCurrentProperty(el.dataset.id),
   openPropertyForm: () => openPropertyForm(),
   saveProperty: () => saveProperty(),
@@ -240,7 +244,10 @@ document.addEventListener('change', e => {
   if(el.dataset.bank){ const a = bankAccountById(reconAccount || defaultAccountId()), k = el.dataset.bank;   // 對帳：起始日、期初餘額 → 目前對帳的帳戶
     if(k === 'openingBalance') a.openingBalance = Number(el.value)||0; else a.openingDate = el.value; save(); render(); return; }
   if(el.dataset.acct){ receivingAccount()[el.dataset.acct] = el.value; save(); render(); return; }   // 設定：收款帳號 → 收款帳戶
-  if(el.id === 'propSel'){ setCurrentProperty(el.value); return; }                    // 上方：切換目前物件（4d-2）
+  if(el.id === 'propSel'){ setCurrentProperty(el.value); return; }
+  if(el.id === 'auditAction'){ auditAction = el.value; auditLimit = 100; renderAudit(); return; }   // 異動紀錄的篩選
+  if(el.id === 'auditTable'){ auditTable = el.value; auditLimit = 100; renderAudit(); return; }
+  if(el.id === 'auditQuery'){ auditQuery = el.value; auditLimit = 100; renderAudit(); return; }                    // 上方：切換目前物件（4d-2）
   if(el.dataset.prop){ savePropertyField(el); return; }                               // 設定：這棟的名稱、地址、收款帳戶
   if(el.dataset.roomF){ saveRoomField(el); return; }                                  // 設定：房間
   if(el.dataset.baf){ saveBankField(el); return; }

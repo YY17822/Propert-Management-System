@@ -345,3 +345,8 @@ dt{color:var(--muted)} dd{margin:0}
 .exp-cat-row .check{white-space:nowrap}
 .exp-cat-row.muted{opacity:.6}
 @media (max-width:700px){ .exp-cat-row{grid-template-columns:1fr auto auto} .exp-cat-row .exp-cat-act{grid-column:1 / -1} }
+/* 異動紀錄（第 5 階段 5b） */
+.audit-table td{vertical-align:top}
+.audit-table td.nowrap{white-space:nowrap}
+.audit-detail summary{cursor:pointer;color:var(--accent);margin-top:2px}
+.audit-detail table{margin-top:4px}

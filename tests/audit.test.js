@@ -1,4 +1,4 @@
-// 軟刪除、異動紀錄（第 5 階段 5a）：node tests/audit.test.js [上一版的資料夾]
+// 軟刪除、異動紀錄（第 5 階段 5a、5b）：node tests/audit.test.js [上一版的資料夾]
 //   1. 刪除＝同一筆加上 deleted_at 寫回去；重新開啟看不到、帳一樣；待存清單是空的
 //   2. 異動紀錄：新增、修改、刪除各記一筆（表、編號、誰、時間、修改前後）；應收明細不記；編號不重複
 //   3. 刪掉的編號又出現（重新加回來）→ 整筆蓋回去、不再是刪除；記「新增」
@@ -6,6 +6,7 @@
 //   5. 這台瀏覽器的異動紀錄只留最近 5,000 筆
 //   6. 外鍵只看還在的資料：還在的資料指向刪掉的 → 當成損毀（跟以前真的刪掉一樣）；刪掉的資料本身不檢查
 //   7. 上一版存的資料 → 新版打開、刪除、再開：正常模式
+//   8. 畫面（5b）：全系統設定 → 異動紀錄（最新在前、修改列出欄位、一次 100 筆、依動作／資料／關鍵字篩選）、已刪除的資料；唯讀時也能看
 const {JSDOM}=require('jsdom'); const serve=require('./serve'), path=require('path'), fs=require('fs');
 let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  ✘ ')+name, extra); if(!cond) ok=false; };
 const PREV=process.argv[2];
@@ -98,6 +99,38 @@ const PREV=process.argv[2];
       && !!(table(n2,'tenants').find(t=>t.id==='ZZ')||{}).deleted_at && audit(n2).some(a=>a.row_id==='ZZ'&&a.action==='delete'));
     S0.close();
   } else console.log('  （沒給上一版的資料夾，略過）');
+
+  console.log('\n【8】畫面：異動紀錄、已刪除的資料（5b）');
+  w=await boot(); w.eval("loadSample()"); await w.eval('flushSave()');
+  w.eval("click=s=>document.querySelector(s).dispatchEvent(new MouseEvent('click',{bubbles:true})); chg=(s,v)=>{ const e=document.querySelector(s); e.value=v; e.dispatchEvent(new Event('change',{bubbles:true})); }");
+  const p8=w.eval("data.payments.find(p=>p.tenantId==='s1').id");
+  w.eval(`deletePayment('${p8}','s1')`); await w.eval('flushSave()');
+  w.eval("openTenantForm(data.tenants.find(t=>t.id==='s3')); $('#f_phone').value='0900-000-000'; click('[data-act=\"saveTenant\"]')"); await w.eval('flushSave()');
+  const mtxt=()=>w.document.querySelector('#modalBox').textContent.replace(/\s+/g,' ');
+  w.eval("currentPage='settings'; settingsView='system'; render()");
+  check('全系統設定有「異動紀錄」卡片、兩個按鈕', !!w.document.querySelector('[data-act="openAudit"][data-v="log"]') && !!w.document.querySelector('[data-act="openAudit"][data-v="deleted"]'));
+  w.eval("click('[data-act=\"openAudit\"][data-v=\"log\"]')"); await new Promise(r=>setTimeout(r,50));
+  const rows8=()=>w.document.querySelectorAll('#modalBox .audit-table > tbody > tr').length;
+  check('異動紀錄：最新的在前面（第一筆是改電話）、修改列出改了哪個欄位', /修改.*房客/.test(w.document.querySelector('#modalBox .audit-table > tbody > tr').textContent.replace(/\s+/g,' ')) && mtxt().includes('電話：0955-888-777 → 0900-000-000'));
+  check('一次顯示 100 筆，有「再顯示」', rows8()===100 && !!w.document.querySelector('[data-act="auditMore"]'));
+  w.eval("click('[data-act=\"auditMore\"]')");
+  check('再顯示 100 筆', rows8()===200 || rows8()===w.eval("auditCache.filter(a=>a.table_name!=='charges').length"));
+  w.eval("chg('#auditAction','delete')");
+  check('篩選「刪除」：只剩刪除的（收款＋沖帳），刪掉的收款看得到金額', [...w.document.querySelectorAll('#modalBox .audit-table > tbody > tr')].every(r=>r.textContent.includes('刪除')) && mtxt().includes('收款') && mtxt().includes('$7,500'));
+  w.eval("chg('#auditAction','all'); chg('#auditTable','tenants')");
+  check('篩選資料種類：房客', [...w.document.querySelectorAll('#modalBox .audit-table > tbody > tr > td:nth-child(3)')].every(td=>td.textContent.trim()==='房客'));
+  w.eval("chg('#auditTable','all'); chg('#auditQuery','0900-000-000')");
+  check('搜尋：電話找到那一筆修改', rows8()===1);
+  w.eval("chg('#auditQuery',''); click('[data-act=\"auditView\"][data-v=\"deleted\"]')");
+  check('已刪除的資料：刪掉的收款和它的沖帳都在，有刪除時間、可以展開整筆', mtxt().includes('已刪除的資料') && [...w.document.querySelectorAll('#modalBox .audit-table > tbody > tr')].some(r=>r.textContent.includes('收款')&&r.textContent.includes('$7,500'))
+    && !!w.document.querySelector('#modalBox .audit-detail') && rows8()===1+w.eval(`JSON.parse(localStorage.getItem('suite:payment_allocations')).filter(a=>a.deleted_at).length`));
+  check('不列應收明細', !w.eval("deletedCache.some(x=>x.t==='charges')") && !w.eval("auditCache.some(a=>a.table_name==='charges')"));
+  check('查看不會改資料（沒有待存的）', w.eval("pendingCount()")===0);
+  // 唯讀也能看
+  const st8=dump(w); const r8=await boot(S, {...st8, 'suite:notes':'{壞掉'});
+  r8.eval("click=s=>document.querySelector(s).dispatchEvent(new MouseEvent('click',{bubbles:true})); closeModal(); currentPage='settings'; settingsView='system'; render()");
+  r8.eval("click('[data-act=\"openAudit\"][data-v=\"deleted\"]')"); await new Promise(r=>setTimeout(r,50));
+  check('唯讀時也能看（按鈕不會變灰）', r8.eval("StoreState.mode")==='readonly' && r8.document.querySelector('#modalBox').textContent.includes('已刪除的資料') && r8.document.querySelectorAll('#modalBox .audit-table > tbody > tr').length>0);
 
   console.log(ok?'\n全部通過':'\n有失敗'); S.close();
   process.exitCode = ok ? 0 : 1;

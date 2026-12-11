@@ -295,7 +295,7 @@ node tests/property.test.js [上一版的資料夾]      # 例如 git archive HE
   資料表 expenses／expense_templates.group_key）；新增大類別的子類別存在這棟的設定（catTypes）；報表、Excel 多一種支出（kind＝大類別的 key）
   - 只有內建四類、沒改名時，報表、支出分頁的畫面和以前逐字相同（equivalence、storage 不用改）
 
-## audit.test.js：軟刪除、異動紀錄（第 5 階段 5a）
+## audit.test.js：軟刪除、異動紀錄（第 5 階段 5a、5b）
 ```
 node tests/audit.test.js [上一版的資料夾]
 ```
@@ -306,6 +306,8 @@ node tests/audit.test.js [上一版的資料夾]
 5. 這台瀏覽器只留最近 5,000 筆異動紀錄
 6. 外鍵只看還在的資料（還在的指向刪掉的 → 損毀；刪掉的本身不檢查）
 7. 上一版存的資料 → 新版打開、刪除、再開：正常模式
+8. 畫面（5b）：全系統設定 → 「異動紀錄」（最新在前、修改列出改了哪些欄位、一次 100 筆、依動作／資料／關鍵字篩選、展開整筆）、
+   「已刪除的資料」（標了刪除時間的每一筆）；不列應收明細；查看不會改資料；唯讀時也能看
 
 ## 第 5 階段 5a 起的測試調整
 - storage.test.js：刪一筆收款 → 那一筆（＋沖帳）是 upsert（加上 deleted_at），不是 remove

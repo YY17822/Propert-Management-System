@@ -306,7 +306,18 @@ const COL_LABELS = {
   adj_date:'日期', recon_date:'對帳日', effective_from:'調價生效日', event_date:'日期', old_end_date:'續約前到期日', new_end_date:'續約後到期日',
   due_date:'應收日', reconciliation_id:'對帳紀錄', book_balance:'帳上餘額', gen_key:'產生來源', frozen:'不跟著合約更新', sign_date:'簽約日', opening_date:'期初日', archived_at:'移到歷史日', archived:'歷史房客',
   amount:'金額', payout:'退款金額', rent:'月租', deposit:'押金', rate:'單價', reading:'度數', old_reading:'舊表最後度數', initial_reading:'初始度數',
-  price:'價格', paid:'已付（舊）', expense_payment_id:'支出付款', expense_id:'支出', bank_balance:'存摺餘額', opening_balance:'期初餘額', category:'類別', status:'狀態', storage_path:'檔案位置'
+  price:'價格', paid:'已付（舊）', expense_payment_id:'支出付款', expense_id:'支出', bank_balance:'存摺餘額', opening_balance:'期初餘額', category:'類別', status:'狀態', storage_path:'檔案位置',
+  // 異動紀錄的畫面用（第 5 階段 5b）
+  method:'方式', note:'備註', phone:'電話', emergency_name:'緊急聯絡人', emergency_phone:'緊急聯絡人電話', roommate_name:'同住人', roommate_phone:'同住人電話',
+  bank_name:'銀行', bank_account:'帳號', account_no:'帳號', holder:'戶名', address:'地址', active:'使用中', sort_order:'順序', default_rent:'標準月租',
+  pay_cycle:'繳費週期', util_mode:'水電收費方式', elec_rate:'電費單價', water_rate:'水費單價', terminate_fee:'違約金', terminate_note:'解約說明',
+  item:'項目', type:'子類別', vendor:'對象／廠商', usage:'用量', title:'標題', content:'內容', color:'顏色', pinned:'釘選', model:'型號', scrap_reason:'報廢原因',
+  description:'說明', original_amount:'原本金額', adjust_note:'調整說明', reminded_at:'上次提醒', what:'更正內容', reason:'原因',
+  old_pay_cycle:'續約前繳費週期', new_pay_cycle:'續約後繳費週期', old_util_mode:'續約前水電收費', new_util_mode:'續約後水電收費', new_rent:'續約後月租',
+  deduct_amount:'押金扣款', deduct_note:'扣款說明', offset_amount:'抵扣欠款', transfer_amount:'轉到新合約', deposit_amount:'押金', is_swap:'換表', needs_check:'待確認',
+  remind_days_before:'應收日前幾天提醒', overdue_days_after:'超過幾天催繳', lease_remind_days:'租約到期前幾天提醒', tpl_upcoming:'繳費提醒訊息', tpl_overdue:'催繳訊息',
+  bill_types:'帳單類別', opex_types:'管銷類別', maint_types:'維護整修類別', group_key:'大類別', file_name:'檔名', mime_type:'檔案類型', size:'大小', thumb:'縮圖',
+  full_name:'名稱', initial:'初始度數'
 };
 const colLabel = (k, table) => (table && SCHEMA[table] && SCHEMA[table].labels && SCHEMA[table].labels[k]) || COL_LABELS[k] || k;   // 表有自己的名稱（labels）就用它
 // 檢查一張表：回傳問題清單（空陣列＝沒問題）

@@ -10,7 +10,7 @@ function renderSettings(){
   // 第 4 階段 4d-2：設定分成「這棟的設定」（物件資料、收款帳戶、房間、提醒、訊息、類別）和「全系統設定」（物件、銀行帳戶、備份）
   if(settingsView === 'system') return `
     <div class="toolbar"><h2>設定</h2>${seg}</div>
-    <div class="person-grid settings-grid">${propertiesCard()}${bankAccountsCard()}${expCatsCard()}
+    <div class="person-grid settings-grid">${propertiesCard()}${bankAccountsCard()}${expCatsCard()}${auditCard()}
       <div class="person">
         <div class="section" style="margin-top:0">備份與匯出</div>
         <div class="form-actions" style="justify-content:flex-start;margin:4px 0 10px">
