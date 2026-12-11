@@ -27,7 +27,7 @@ function openMaintForm(m){
           ${templatesOf('maint').map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div>` : ''}
     <div class="form" style="margin-top:12px">
       <label>日期<input type="date" id="m_date" value="${esc(m.date || today())}"></label>
-      <label>位置<select id="m_location">${locationList().map(l => `<option ${m.location===l?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label>位置<select id="m_location">${locationList().map(l => `<option value="${esc(l)}" ${m.location===l?'selected':''}>${esc(roomCode(l))}</option>`).join('')}</select></label>
       <label>類別<select id="m_type">${typeOptions(m.type)}</select></label>
       <label>相關設備（選填）<select id="m_equip">${equipOptions(m.location, m.equipmentId)}</select></label>
       <label class="full"><span>項目 <span class="req">*</span></span><input id="m_item" value="${esc(m.item)}" placeholder="例如：冷氣清洗、補冷媒"></label>
@@ -64,7 +64,7 @@ function saveMaint(id){
 }
 function deleteMaint(id){
   const m = data.expenses.find(x => x.id === id);
-  if(!confirm(`確定刪除「${m.date} ${m.location} ${m.item}」？` + expDeleteText(m))) return;
+  if(!confirm(`確定刪除「${m.date} ${roomCode(m.location)} ${m.item}」？` + expDeleteText(m))) return;
   removeExpense(id);                                         // 連同付款（只付這筆的）一起刪
   save(); closeModal(); render();
 }
@@ -73,7 +73,7 @@ function openTemplates(){
   const rows = templatesOf('maint').map(t => `
     <div class="tpl-item">
       <div><b>${esc(t.name)}</b>
-        <div class="small muted">${esc(t.location)}・${esc(t.type)}・${esc(t.item)}${t.amount !== '' && t.amount != null ? '・' + money(t.amount) : ''}${t.vendor ? '・' + esc(t.vendor) : ''}</div></div>
+        <div class="small muted">${esc(roomCode(t.location))}・${esc(t.type)}・${esc(t.item)}${t.amount !== '' && t.amount != null ? '・' + money(t.amount) : ''}${t.vendor ? '・' + esc(t.vendor) : ''}</div></div>
       <div class="tpl-act">
         <button class="btn sm primary" data-act="useTemplate" data-id="${t.id}">使用</button>
         <button class="btn sm" data-act="editTemplate" data-id="${t.id}">編輯</button>
@@ -94,7 +94,7 @@ function openTemplateForm(t){
     <h3>${t.id ? '編輯樣板' : '新增樣板'}</h3>
     <div class="form" style="margin-top:12px">
       <label class="full"><span>樣板名稱 <span class="req">*</span></span><input id="t_name" value="${esc(t.name)}" placeholder="例如：每月公共區域清潔"></label>
-      <label>位置<select id="t_location">${locationList().map(l => `<option ${t.location===l?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label>位置<select id="t_location">${locationList().map(l => `<option value="${esc(l)}" ${t.location===l?'selected':''}>${esc(roomCode(l))}</option>`).join('')}</select></label>
       <label>類別<select id="t_type">${typeOptions(t.type)}</select></label>
       <label class="full">項目<input id="t_item" value="${esc(t.item)}"></label>
       <label>金額<input type="number" min="0" id="t_amount" value="${esc(t.amount)}"></label>

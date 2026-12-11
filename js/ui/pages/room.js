@@ -4,7 +4,7 @@
 // 舊資料轉入時「退租日未知」的紀錄，可以在 Tenant 卡片補填
 function openFixMoveOut(sid){
   const s = data.stays.find(x => x.id === sid), t = data.tenants.find(x => x.id === s.tenantId);
-  moveOutModal(`補填退租日・${esc(t.name)}`, `${esc(s.roomId)} 這段入住的實際退租日。`,
+  moveOutModal(`補填退租日・${esc(t.name)}`, `${esc(roomCode(s.roomId))} 這段入住的實際退租日。`,
     'saveFixMoveOut', `data-sid="${s.id}"`, defaultMoveOut(t), s);
 }
 function saveFixMoveOut(sid){
@@ -70,7 +70,7 @@ function renderRoom(){
         </dl>
         ${l.terminatedAt && l.terminatedAt < now ? `<div class="warn small" style="margin-bottom:6px">⚠ 已在 ${esc(l.terminatedAt)} 解約（過了 ${daysBetween(l.terminatedAt, now)} 天），房客還住著：請移出並抄表</div>`
           : l.terminatedAt === now ? `<div class="small" style="color:#b26a00;margin-bottom:6px">今天是解約日，房客搬走時請移出並抄表</div>` : ''}
-        ${next && next.id !== l.id ? `<div class="small muted" style="margin-bottom:6px">已簽新約：${esc(next.roomId || '房間未定')}，${esc(next.startDate)} 起</div>` : ''}
+        ${next && next.id !== l.id ? `<div class="small muted" style="margin-bottom:6px">已簽新約：${esc(roomCode(next.roomId) || '房間未定')}，${esc(next.startDate)} 起</div>` : ''}
         ${stayMeterIssues(t, openStayOf(t.id)).length ? `<div class="warn small" style="margin-bottom:6px">⚠ 入住日 ${esc(openStayOf(t.id).moveIn)} 沒有抄表</div>` : ''}
         ${(s => canEditMoveIn(s) ? `<div class="small" style="color:#b26a00;margin-bottom:6px">預定 ${esc(s.moveIn)} 入住 <button class="btn sm" data-act="editMoveIn" data-sid="${s.id}">修改</button></div>` : '')(openStayOf(t.id))}
         <button class="btn sm danger" data-act="removeFromRoom" data-room="${no}">移出房客</button>
@@ -80,7 +80,7 @@ function renderRoom(){
         <div>👤 ${esc(holder.name)} 已簽約</div>
         ${hold.startDate > now ? `<div class="small muted">預定 ${esc(hold.startDate)} 起租（還沒入住）</div>`
           : `<div class="small warn">⚠ 已過起租日 ${daysBetween(hold.startDate, now)} 天，還沒入住（房租照起租日算）</div>`}
-        ${holder.roomId ? `<div class="small muted">目前住在 ${esc(holder.roomId)}，搬過來時先從 ${esc(holder.roomId)} 移出</div>` : ''}
+        ${holder.roomId ? `<div class="small muted">目前住在 ${esc(roomCode(holder.roomId))}，搬過來時先從 ${esc(roomCode(holder.roomId))} 移出</div>` : ''}
         <button class="btn sm primary" data-act="pickTenant" data-room="${no}">＋ 放入房客</button>
       </div>`
     : holder ? `<div class="room-box">
@@ -94,7 +94,7 @@ function renderRoom(){
       </div>`;
     return `
     <div class="room">
-      <div class="room-title">${no === '車庫' ? '🚗 車庫' : '🚪 ' + no}
+      <div class="room-title">${isGarage(no) ? '🚗 ' + esc(roomCode(no)) : '🚪 ' + esc(roomCode(no))}
         <span class="chip ${t || holder ? 'on' : ''}">${t ? '出租中' : holder ? (holdNotIn ? '已簽約' : '合約中') : '空房'}</span></div>
       ${box}
       ${roomUtility('elec', no, t, acc)}
@@ -117,7 +117,7 @@ function openPickTenant(no){
   const free = data.tenants.filter(t => { const l = currentLease(t);
     return !t.archived && !t.roomId && l && !l.completedAt && !leaseEnded(l) && (!l.roomId || l.roomId === no) && (!holder || holder.tenantId === t.id); });
   openModal(`
-    <h3>放入房客・${no}</h3>
+    <h3>放入房客・${esc(roomCode(no))}</h3>
     ${free.length ? `
       <div class="small muted" style="margin-bottom:10px">以下是還沒有房間的房客：</div>
       <div class="pick-list">${free.map(t => `
@@ -131,8 +131,8 @@ function openPickTenant(no){
 function pickForRoom(no, id){
   const t = data.tenants.find(t => t.id === id), first = !leaseStays(L(t)).length;
   openModal(`
-    <h3>放入房客・${esc(no)}</h3>
-    <div class="small muted" style="margin-bottom:10px">「${esc(t.name)}」入住 ${esc(no)}。入住當天請抄電表、水表，水電費從那天的度數開始算。</div>
+    <h3>放入房客・${esc(roomCode(no))}</h3>
+    <div class="small muted" style="margin-bottom:10px">「${esc(t.name)}」入住 ${esc(roomCode(no))}。入住當天請抄電表、水表，水電費從那天的度數開始算。</div>
     <div class="form"><label>入住日 <input type="date" id="mi_date" value="${esc(first && L(t).startDate ? L(t).startDate : today())}"></label></div>
     <div class="form-actions">
       <button class="btn" data-act="pickTenant" data-room="${esc(no)}">上一步</button>
@@ -143,7 +143,7 @@ function openEditMoveIn(sid){
   const s = data.stays.find(x => x.id === sid), t = data.tenants.find(x => x.id === s.tenantId);
   openModal(`
     <h3>修改入住日・${esc(t.name)}</h3>
-    <div class="small muted" style="margin-bottom:10px">${esc(s.roomId)} 目前預定 ${esc(s.moveIn)} 入住。請填房客實際拿鑰匙、你去抄表的那天。（房租照合約起租日 ${show((leaseOfStay(s) || L(t)).startDate)} 計算，不受影響）</div>
+    <div class="small muted" style="margin-bottom:10px">${esc(roomCode(s.roomId))} 目前預定 ${esc(s.moveIn)} 入住。請填房客實際拿鑰匙、你去抄表的那天。（房租照合約起租日 ${show((leaseOfStay(s) || L(t)).startDate)} 計算，不受影響）</div>
     <div class="form"><label>入住日 <input type="date" id="mi_date" value="${esc(s.moveIn)}"></label></div>
     <div class="form-actions">
       <button class="btn" data-act="closeModal">取消</button>
@@ -167,7 +167,7 @@ function putInRoom(no, id){
   if(!d){ alert('請選擇入住日'); return; }
   const l = currentLease(t);
   if(!l || l.completedAt || leaseEnded(l)){ alert('這位房客沒有有效的合約，請先到 Tenant 填好租約'); return; }
-  if(l.roomId && l.roomId !== no){ alert(`「${t.name}」的合約是 ${l.roomId}，只能住進 ${l.roomId}。換房要先解約，再重新簽約。`); return; }
+  if(l.roomId && l.roomId !== no){ alert(`「${t.name}」的合約是 ${roomCode(l.roomId)}，只能住進 ${roomCode(l.roomId)}。換房要先解約，再重新簽約。`); return; }
   const why = moveInLeaseBlock(l, d) || moveInBlock(no, id, d);
   if(why){ alert(why); return; }
   const early = earlyMoveInText(l, d);
@@ -204,8 +204,8 @@ function removeFromRoom(no){   // 移出時記下最後住的房間，報表用
   const t = tenantInRoom(no), s = openStayOf(t.id), l = leaseOfStay(s);
   const desc = isHoldover(l)
     ? `「${esc(t.name)}」的租約 ${esc(l.endDate)} 已到期、續住中：移出後<b>房租算到退租日為止</b>（最後一期不足一期按比例，可以在帳款改成自訂金額），水電也算到退租日。`
-    : `把「${esc(t.name)}」移出 ${esc(no)}：只停止計算水電費，<b>房租照合約繼續算</b>（要停房租請用「解約」）。合約結束前，這間房不能讓其他人住進來。`;
-  moveOutModal(`移出房客・${no === '車庫' ? '車庫' : no}`, desc, 'doRemoveFromRoom', `data-room="${esc(no)}"`, defaultMoveOut(t), s);
+    : `把「${esc(t.name)}」移出 ${esc(roomCode(no))}：只停止計算水電費，<b>房租照合約繼續算</b>（要停房租請用「解約」）。合約結束前，這間房不能讓其他人住進來。`;
+  moveOutModal(`移出房客・${esc(roomCode(no))}`, desc, 'doRemoveFromRoom', `data-room="${esc(no)}"`, defaultMoveOut(t), s);
 }
 function doRemoveFromRoom(no){
   const t = tenantInRoom(no), s = openStayOf(t.id), d = readMoveOut(s);
@@ -223,11 +223,11 @@ function roomCheckBanner(){
   if(!due.length && !bad.length) return '';
   return `<div class="hint-box" style="border-color:var(--bad);margin-bottom:12px">
     ${due.length ? `<b class="warn">⚠ ${due.length} 位房客已過解約日，還住在房間裡</b>
-      <div class="small">${due.map(x => `${esc(x.s.roomId)} ${esc(x.t.name)}：${esc(x.l.terminatedAt)} 解約，已過 ${x.days} 天
+      <div class="small">${due.map(x => `${esc(roomCode(x.s.roomId))} ${esc(x.t.name)}：${esc(x.l.terminatedAt)} 解約，已過 ${x.days} 天
         <button class="btn sm" data-act="removeFromRoom" data-room="${esc(x.s.roomId)}">移出房客</button>`).join('<br>')}</div>
       <div class="small muted">房租已經算到解約日為止；水電會算到移出那天的抄表，請盡快移出並抄表。如果其實還要續住，先「撤銷解約」再「續約」。</div>` : ''}
     ${bad.length ? `<b class="warn" style="display:block;margin-top:${due.length ? 8 : 0}px">⚠ ${bad.length} 筆入住和合約對不上</b>
-      <div class="small">${bad.map(x => `${esc(x.t.name)} 住在 ${esc(x.s.roomId)}，${x.l ? `但合約是 ${esc(x.l.roomId)}` : '但找不到這段入住的合約'}`).join('<br>')}</div>
+      <div class="small">${bad.map(x => `${esc(x.t.name)} 住在 ${esc(roomCode(x.s.roomId))}，${x.l ? `但合約是 ${esc(roomCode(x.l.roomId))}` : '但找不到這段入住的合約'}`).join('<br>')}</div>
       <div class="small muted">可能是舊資料造成的。請把房客移出，確認合約房號後再放入正確的房間。</div>` : ''}
   </div>`;
 }

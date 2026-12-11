@@ -44,7 +44,7 @@ function renderEquip(){
     <div class="toolbar">
       <h2>設備</h2>
       <select id="equipFilter" class="tool-select">
-        <option value="all">全部位置</option>${locationList().map(l => `<option value="${l}" ${equipFilter===l?'selected':''}>${l}</option>`).join('')}
+        <option value="all">全部位置</option>${locationList().map(l => `<option value="${esc(l)}" ${equipFilter===l?'selected':''}>${esc(roomCode(l))}</option>`).join('')}
       </select>
       <label class="small muted check"><input type="checkbox" id="equipShowScrapped" ${equipShowScrapped?'checked':''}> 顯示已報廢</label>
       <button class="btn primary" data-act="newEquip" data-loc="${equipFilter === 'all' ? '' : equipFilter}">＋ 新增設備</button>
@@ -67,7 +67,7 @@ function openEquipForm(e, loc){
   openModal(`
     <h3>${e.id ? '編輯設備' : '新增設備'}</h3>
     <div class="form" style="margin-top:12px">
-      <label>位置<select id="e_location">${locationList().map(l => `<option ${e.location===l?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label>位置<select id="e_location">${locationList().map(l => `<option value="${esc(l)}" ${e.location===l?'selected':''}>${esc(roomCode(l))}</option>`).join('')}</select></label>
       <label><span>設備名稱 <span class="req">*</span></span><input id="e_name" value="${esc(e.name)}" placeholder="例如：冷氣"></label>
       <label>品牌／型號<input id="e_model" value="${esc(e.model)}" placeholder="例如：日立 RAS-22YSP"></label>
       <label>購入日<input type="date" id="e_purchaseDate" value="${esc(e.purchaseDate || today())}"></label>
@@ -102,7 +102,7 @@ function saveEquip(id){
 function openScrap(id){
   const e = data.equipment.find(x => x.id === id);
   openModal(`
-    <h3>報廢設備・${esc(e.location)} ${esc(e.name)}</h3>
+    <h3>報廢設備・${esc(roomCode(e.location))} ${esc(e.name)}</h3>
     <div class="form" style="margin-top:12px">
       <label>報廢日期<input type="date" id="s_date" value="${today()}"></label>
       <label>原因<input id="s_reason" placeholder="例如：壓縮機壞掉，修理不划算"></label>
@@ -127,7 +127,7 @@ function unscrapEquip(id){
 function deleteEquip(id){
   const e = data.equipment.find(x => x.id === id);
   const x = equipExpenseOf(id);
-  if(!confirm(`確定刪除「${e.location} ${e.name}」這筆設備紀錄？（報廢請用「報廢」，刪除會完全消失）` + (x ? `\n\n它的設備購置支出 ${money(x.amount)} 也會刪掉。` + expDeleteText(x) : ''))) return;
+  if(!confirm(`確定刪除「${roomCode(e.location)} ${e.name}」這筆設備紀錄？（報廢請用「報廢」，刪除會完全消失）` + (x ? `\n\n它的設備購置支出 ${money(x.amount)} 也會刪掉。` + expDeleteText(x) : ''))) return;
   if(x) removeExpense(x.id);                                        // 連同設備購置支出（和只付它的付款）
   data.equipment = data.equipment.filter(x => x.id !== id);
   save(); closeModal(); render();

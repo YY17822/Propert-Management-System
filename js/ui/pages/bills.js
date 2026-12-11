@@ -19,7 +19,7 @@ function openBillForm(b){
     <h3>${isNew ? '新增帳單' : '編輯帳單'}</h3>
     <div class="form" style="margin-top:12px">
       <label>類別<select id="b_type">${billTypeOptions(b.type)}</select></label>
-      <label>位置<select id="b_location">${billLocs().map(l => `<option ${ (b.location||'全棟')===l?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label>位置<select id="b_location">${billLocs().map(l => `<option value="${esc(l)}" ${ (b.location||'全棟')===l?'selected':''}>${esc(roomCode(l))}</option>`).join('')}</select></label>
       <label>帳單期間（起）<input type="date" id="b_from" value="${esc(b.from)}"></label>
       <label>帳單期間（迄）<input type="date" id="b_to" value="${esc(b.to)}"></label>
       <label>帳單日期／繳費期限<input type="date" id="b_date" value="${esc(b.date || today())}"></label>

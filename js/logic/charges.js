@@ -17,7 +17,7 @@ function chargeKey(i){
   if(i.type === '押金') return `dep|${i.leaseId}`;
   if(i.type === '違約金') return `pen|${i.leaseId}`;
   if(i.type === '押金扣款') return `ded|${i.refundId}`;
-  if(i.reading) return `util|${i.kind}:${i.roomId}|${i.reading.id}`;
+  if(i.reading) return `util|${i.kind}:${meterKey(i.roomId)}|${i.reading.id}`;   // 表的代號：4c 以前的房間＝房號（跟以前存的一樣）
   return `other|${i.leaseId}|${i.due}|${i.type}`;
 }
 // 某位房客應該有的應收（依應收日排序）
@@ -30,8 +30,8 @@ function generateCharges(t, items){
                 roomId: i.roomId || l.roomId || '', dueDate: i.due, amount: i.deposit ? i.origAmount : i.amount };
     if(i.period){ c.periodFrom = i.period.from; c.periodTo = i.period.to;
       if(i.period.adjusted) c.originalAmount = i.period.suggested; }      // 單期自訂金額：記下原本的建議金額
-    if(i.reading){ c.periodFrom = i.reading.fromDate; c.periodTo = i.reading.date; c.meterReadingId = `${i.kind}:${i.roomId}|${i.reading.id}`; c.usage = i.reading.usage; c.rate = i.rate; }
-    c.description = i.deposit ? (multi ? `【${l.roomId || '—'}】押金` : '押金') : i.desc;
+    if(i.reading){ c.periodFrom = i.reading.fromDate; c.periodTo = i.reading.date; c.meterReadingId = `${i.kind}:${meterKey(i.roomId)}|${i.reading.id}`; c.usage = i.reading.usage; c.rate = i.rate; }
+    c.description = i.deposit ? (multi ? `【${roomCode(l.roomId) || '—'}】押金` : '押金') : i.desc;
     return c;
   });
 }

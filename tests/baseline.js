@@ -79,7 +79,7 @@ const SNAPSHOT_CODE = `
     ['accrual', 'due', 'cash'].forEach(basis => {
       const sum = {};
       reportEntries(basis).forEach(e => {
-        const k = [String(e.date).slice(0, 7), e.kind, e.room || ''].join('|');
+        const k = [String(e.date).slice(0, 7), e.kind, (typeof roomCode === 'function' ? roomCode(e.room) : e.room) || ''].join('|');   // 4c 起 room 是房間編號 → 房號
         sum[k] = r2((sum[k] || 0) + Number(e.amount || 0));
       });
       out.report[basis] = Object.fromEntries(Object.keys(sum).sort().map(k => [k, sum[k]]));
@@ -96,7 +96,10 @@ function snapshot(todayStr, datasetJson){
   ctx.__dataset = datasetJson || null;
   // 第 3 階段起應收多了 refundId（押金扣款來自哪筆退款），只是內部標記，不影響金額：比對時不看
   //   3a-4 起應收多了 chargeId（對應哪一筆存起來的應收），同樣不看
-  return JSON.parse(vm.runInContext(SNAPSHOT_CODE, ctx), (k, v) => k === 'refundId' || k === 'chargeId' ? undefined : v);
+  //   4c 起記憶體裡的房間是編號（room:101）：房間欄位（roomId、room、location）換回房號再比；給人看的文字要直接顯示房號，照樣比
+  const ROOM_KEYS = ['roomId', 'room', 'location'];
+  return JSON.parse(vm.runInContext(SNAPSHOT_CODE, ctx), (k, v) => k === 'refundId' || k === 'chargeId' ? undefined
+    : ROOM_KEYS.includes(k) && typeof v === 'string' && v.startsWith('room:') ? v.slice(5) : v);
 }
 
 // 比對兩份結果，列出路徑不同的地方

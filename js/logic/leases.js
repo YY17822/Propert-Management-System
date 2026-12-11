@@ -109,13 +109,13 @@ function overlapText(x, l, endWord = '到期日'){
   const o = x.lease, b = x.span, who = (tenantOfLease(o) || {}).name || '其他房客';
   const range = `${b.from} ～ ${b.to || '未定'}`;
   if(x.sameTenant){
-    if(!b.to) return `自己的 ${o.roomId || ''} 合約（${b.from} 起）${isHoldover(o) ? '續住中' : '沒有到期日'}，請先解約`;
+    if(!b.to) return `自己的 ${roomCode(o.roomId)} 合約（${b.from} 起）${isHoldover(o) ? '續住中' : '沒有到期日'}，請先解約`;
     return l.startDate > b.from ? `起租日要在上一份合約結束（${b.to}）之後`
-                                : `和自己的 ${o.roomId || '—'} 合約（${range}）期間重疊：${endWord}要在 ${b.from} 之前`;
+                                : `和自己的 ${roomCode(o.roomId) || '—'} 合約（${range}）期間重疊：${endWord}要在 ${b.from} 之前`;
   }
-  if(!b.to) return `${o.roomId} 是「${who}」的合約（${b.from} 起，${isHoldover(o) ? '續住中、還沒約定搬出日' : '沒有到期日'}），請先幫他解約`;
-  return l.startDate > b.from ? `${o.roomId} 是「${who}」的合約（到 ${b.to}），起租日要在他的合約結束之後`
-                              : `${o.roomId} 從 ${b.from} 起是「${who}」的合約（${range}），期間不能重疊`;
+  if(!b.to) return `${roomCode(o.roomId)} 是「${who}」的合約（${b.from} 起，${isHoldover(o) ? '續住中、還沒約定搬出日' : '沒有到期日'}），請先幫他解約`;
+  return l.startDate > b.from ? `${roomCode(o.roomId)} 是「${who}」的合約（到 ${b.to}），起租日要在他的合約結束之後`
+                              : `${roomCode(o.roomId)} 從 ${b.from} 起是「${who}」的合約（${range}），期間不能重疊`;
 }
 // 新合約的檢查：日期、不能和其他合約重疊
 function newLeaseBlock(t, rec){
@@ -133,7 +133,7 @@ function depositRefundBlock(l){
     : isHoldover(l) ? `租約已到期、續住中，請先解約、搬出點交後再退押金`
     : `合約${l.endDate ? '到 ' + l.endDate + ' ' : ''}還沒結束，要提前結束請先「解約」`;
   const s = leaseOpenStay(l);
-  if(s) return `還住在 ${s.roomId}，搬出點交後才能退押金`;
+  if(s) return `還住在 ${roomCode(s.roomId)}，搬出點交後才能退押金`;
   return '';
 }
 // 入住日的合約檢查：不能晚於合約最後一天（解約日，沒解約看到期日）。回傳原因或 ''

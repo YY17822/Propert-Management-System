@@ -33,7 +33,7 @@ function renderExpense(){
       : `<b>${esc(x.item)}</b>${x.category === 'maint' && x.equipmentId && eqName(x.equipmentId) ? `<div class="small muted">設備：${esc(eqName(x.equipmentId))}</div>` : ''}`;
   const rows = list.map(x => `
     <tr>
-      <td>${esc(x.date)}</td><td>${expCatChip(x.category)}</td><td>${expTypeChip(x)}</td><td>${esc(expLocOf(x))}</td>
+      <td>${esc(x.date)}</td><td>${expCatChip(x.category)}</td><td>${expTypeChip(x)}</td><td>${esc(roomCode(expLocOf(x)))}</td>
       <td class="desc-strong">${what(x)}${x.note ? `<div class="small muted pre">${esc(x.note)}</div>` : ''}</td>
       <td>${show(x.vendor)}</td>
       <td class="num">${money(x.amount)}</td>
@@ -57,7 +57,7 @@ function renderExpense(){
       ${expCat === 'all' ? '' : `<span class="small muted" style="margin-left:8px">子類別</span>
         <select id="expType" class="tool-select"><option value="all">全部</option>${expTypesOf(expCat).map(tp => `<option ${expType===tp?'selected':''}>${esc(tp)}</option>`).join('')}</select>`}
       <span class="small muted" style="margin-left:8px">位置</span>
-      <select id="expLoc" class="tool-select"><option value="all">全部位置</option>${['全棟', ...locationList()].map(l => `<option ${expLoc===l?'selected':''}>${esc(l)}</option>`).join('')}</select>
+      <select id="expLoc" class="tool-select"><option value="all">全部位置</option>${['全棟', ...locationList()].map(l => `<option value="${esc(l)}" ${expLoc===l?'selected':''}>${esc(roomCode(l))}</option>`).join('')}</select>
       <label class="small check" style="margin-left:8px"><input type="checkbox" id="expUnpaid" ${expUnpaidOnly ? 'checked' : ''}> 只看未付清</label>
     </div>
     <div class="sum-row four">

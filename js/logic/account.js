@@ -88,7 +88,7 @@ function chargesOf_(t){
     const dep = cancelled ? (depPaid[l.id] || 0) : Number(l.deposit) || 0;
     if(l.startDate && dep) items.push({ type:'押金', deposit:true, leaseId:l.id, due:l.startDate, origAmount:dep,
       refunded: depRefund ? depRefund.date : '', amount: depRefund ? 0 : dep,
-      desc: (leases.length > 1 ? `【${l.roomId || '—'}】` : '') + (depRefund ? `押金 ${money(dep)}（${depRefund.date} ${Number(depRefund.transfer) ? `轉到 ${(leaseById(depRefund.transferTo) || {}).roomId || '新'} 合約 ${money(depRefund.transfer)}` : '已退還'}／扣抵）` : cancelled ? '押金（取消合約，已收的部分）' : '押金') });
+      desc: (leases.length > 1 ? `【${roomCode(l.roomId) || '—'}】` : '') + (depRefund ? `押金 ${money(dep)}（${depRefund.date} ${Number(depRefund.transfer) ? `轉到 ${roomCode((leaseById(depRefund.transferTo) || {}).roomId) || '新'} 合約 ${money(depRefund.transfer)}` : '已退還'}／扣抵）` : cancelled ? '押金（取消合約，已收的部分）' : '押金') });
     // 退押金時的扣款（清潔費、損壞賠償…）列成一筆應收
     refunds.filter(r => r.kind === 'deposit' && r.leaseId === l.id && r.deduct > 0)
       .forEach(r => items.push({ type:'押金扣款', leaseId:l.id, refundId:r.id, due:r.date, desc:r.deductNote || '清潔、損壞等', amount:r.deduct }));
@@ -98,7 +98,7 @@ function chargesOf_(t){
     // 房租：只看合約
     rentPeriods(l).forEach(p => items.push({
       type:'房租', leaseId:l.id, due:p.from, period:p, amount:p.amount,
-      desc:(leases.length > 1 ? `【${l.roomId || '—'}】` : '') + `${p.from} ～ ${p.to}（${PAY_CYCLE[p.cycle]||'月繳'}）`
+      desc:(leases.length > 1 ? `【${roomCode(l.roomId) || '—'}】` : '') + `${p.from} ～ ${p.to}（${PAY_CYCLE[p.cycle]||'月繳'}）`
         + (p.holdover ? (isHoldover(l) ? '　租約已到期，續住中' : '　租約到期後續住') : '')
         + (p.partial ? `　不足一期（${p.lenText}）・${p.adjusted ? `自訂金額（建議 ${money(p.suggested)}）` : `按比例（整期 ${money(p.full)}）`}` : '') }));
   });
@@ -118,7 +118,7 @@ function chargesOf_(t){
         const rate = rateAt(l, kind, r.fromDate);                      // 用這期起算日的單價（調價落在期中，下一期才用新價）
         if(rate === '' || rate == null) return;
         items.push({ type:name, kind, leaseId:l.id, due:utilDueDate(l, r.date, r.fromDate), reading:r, rate, roomId:s.roomId,
-          desc:`${multiRoom ? '【' + (s.roomId === '車庫' ? '車庫' : s.roomId) + '】' : ''}${periodText(r)}　${r.usage} 度 × $${rate}`,
+          desc:`${multiRoom ? '【' + roomCode(s.roomId) + '】' : ''}${periodText(r)}　${r.usage} 度 × $${rate}`,
           amount: Math.round(r.usage * rate) });
       });
     });
@@ -191,7 +191,7 @@ function leaseSettle(l, acc){
   const t = tenantOfLease(l), a = acc || accountOf(t), reasons = [];
   if(!leaseEnded(l) && !leaseLastDayLiving(l)) reasons.push(l.terminatedAt ? `${l.terminatedAt} 才解約` : l.endDate ? `合約到 ${l.endDate} 才到期（要提前結束請用「解約」）` : '合約沒有到期日，請用「解約」');
   const os = leaseOpenStay(l);
-  if(os) reasons.push(`還住在 ${os.roomId}，請先到 Room 移出房客並抄表`);
+  if(os) reasons.push(`還住在 ${roomCode(os.roomId)}，請先到 Room 移出房客並抄表`);
   if(leaseStays(l).some(s => s.needsCheck)) reasons.push('有一段入住的退租日未知，請到 Tenant 補填');
   const iss = leaseStays(l).flatMap(s => stayMeterIssues(t, s));
   if(iss.length) reasons.push('交接日沒有抄表，最後一期水電費還算不出來（' + iss.map(issueText).join('、') + '）');
@@ -231,10 +231,10 @@ const isLastOpenLease = l => { const t = tenantOfLease(l); return !!t && !t.room
 function settleStatus(t){
   const a = accountOf(t), reasons = [];
   const net = a.items.reduce((x,i) => x + i.amount, 0) - a.paid;
-  if(t.roomId) reasons.push(`還住在 ${t.roomId}，請先到 Room 移出房客並填退租日`);
+  if(t.roomId) reasons.push(`還住在 ${roomCode(t.roomId)}，請先到 Room 移出房客並填退租日`);
   const open = openLeasesOf(t.id);
   open.forEach(l => leaseSettle(l, a).reasons.forEach(r => {
-    const txt = (open.length > 1 ? `【${l.roomId || '—'} 合約】` : '') + r;
+    const txt = (open.length > 1 ? `【${roomCode(l.roomId) || '—'} 合約】` : '') + r;
     if(!reasons.includes(txt) && !(t.roomId && r.startsWith('還住在'))) reasons.push(txt);
   }));
   if(!open.length && net < 0) reasons.push(`多收 ${money(-net)}，要退還房客`);

@@ -29,16 +29,18 @@ const noPayBtn=h=>h.replace(/<div><button class="btn sm" data-act="openExpPay" d
 //   3c 起對帳頁重新設計（依帳戶、不再逐筆打勾、對帳補差額）：對帳頁改比帳上餘額和每一筆金流（日期、金額、來源）
 const reconCore=w=>JSON.stringify({ bal: w.eval('bookBalance(today())'), flows: JSON.parse(w.eval('JSON.stringify(bankFlows().map(f=>[f.date,f.amt,f.src]))')) });
 const expCore=w=>w.eval("JSON.stringify((data.expenses||[].concat(data.maintenance||[],data.opex||[],data.bills||[])).filter(x=>x.category!=='equipment').map(x=>[x.id,Number(x.amount)||0,paidOf(x)]).sort())");
-const screensCore=w=>{ const out=[expCore(w)]; for(const p of PAGES_COMMON){ w.eval(`currentPage='${p}';render()`); out.push(p==='recon' ? reconCore(w) : noPayBtn(sameNames(w.document.getElementById('view').innerHTML))); }
+// 4c 起按鈕、選項的值是房間編號（room:101），畫面顯示的房號不變：跨版本比對時換回房號
+const noRoomId=h=>h.replace(/"room:([^"]*)"/g,'"$1"');
+const screensCore=w=>{ const out=[expCore(w)]; for(const p of PAGES_COMMON){ w.eval(`currentPage='${p}';render()`); out.push(p==='recon' ? reconCore(w) : noRoomId(noPayBtn(sameNames(w.document.getElementById('view').innerHTML)))); }
   for(const id of w.eval("data.tenants.map(t=>t.id)")){ w.eval(`openAccount('${id}')`); const q=s=>{ const e=w.document.querySelector('#modalBox '+s); return e?e.innerHTML:''; }; out.push(q('.sum-row')+q('table.items')); } return out; };
 const MUTATE=[
- "loadSample()",
- "currentPage='room';render(); click('[data-act=\"removeFromRoom\"][data-room=\"101\"]'); $('#mo_date').value='2026-11-15'; click('[data-act=\"doRemoveFromRoom\"]')",
+ "loadSample(); var RM=no=>typeof roomIdOf==='function'?roomIdOf(no):no;",   // 4c 起房間用編號（room:房號），舊版用房號
+ "currentPage='room';render(); click('[data-act=\"removeFromRoom\"][data-room=\"'+RM('101')+'\"]'); $('#mo_date').value='2026-11-15'; click('[data-act=\"doRemoveFromRoom\"]')",
  "openAccount('s1'); $('#p_amount').value='5000'; click('[data-act=\"addPayment\"]')",
  "(()=>{ if(typeof openTerminateLease==='function'){ data.tenants.push({id:'N',name:'取消的人'}); data.leases.push({id:'LN',tenantId:'N',roomId:'',startDate:'2026-11-20',endDate:'2027-11-19',rent:7000,payCycle:'month',deposit:14000,rateChanges:[],rentAdjust:{}}); save(); openTerminateLease('N'); $('#tm_date').value='2026-11-19'; $('#tm_fee').value='3000'; click('[data-act=\"doTerminateLease\"]'); } else { data.tenants.push({id:'N',name:'取消的人',startDate:'2026-11-20',endDate:'2027-11-19',rent:7000,payCycle:'month',deposit:14000}); save(); openCancelTenant('N'); $('#cx_fee').value='3000'; click('[data-act=\"doCancelTenant\"]'); } })()",
  "openRates('s2'); $('#rt_kind').value='rent'; $('#rt_from').value='2027-08-01'; $('#rt_rate').value='9000'; click('[data-act=\"addRate\"]')",
- "currentPage='meter';render(); const el=document.querySelector('[data-chg=\"initial\"][data-meter=\"303\"][data-kind=\"elec\"]'); el.value='777'; el.dispatchEvent(new Event('change',{bubbles:true}))",
- "data.meters['201'].readings.push({id:'zz',date:'2026-12-05',value:99999}); save()",
+ "currentPage='meter';render(); const el=document.querySelector('[data-chg=\"initial\"][data-meter=\"'+RM('303')+'\"][data-kind=\"elec\"]'); el.value='777'; el.dispatchEvent(new Event('change',{bubbles:true}))",
+ "data.meters[RM('201')].readings.push({id:'zz',date:'2026-12-05',value:99999}); save()",
  "openMessage('s3','overdue')",
  "data.payments = data.payments.filter(p=>p.id!=='p01'); save()",
 ];
@@ -77,7 +79,7 @@ const MUTATE=[
   check('收一筆款 → 只寫入那一筆（＋它的沖帳）', C.w.eval('OPS.join()')==='upsert payments 1 筆,upsert payment_allocations 1 筆', C.w.eval('OPS.join("、")'));
   C.w.eval("OPS.length=0; deletePayment(data.payments.at(-1).id,'s2')"); await C.w.eval('flushSave()');
   check('刪一筆收款 → 只刪那一筆（＋它的沖帳）', C.w.eval('OPS.join()')==='remove payments 1 筆,remove payment_allocations 1 筆', C.w.eval('OPS.join("、")'));
-  C.w.eval("OPS.length=0; currentPage='meter';render(); $('#mv_'+domId('elec','101')).value='3000'; $('#md_'+domId('elec','101')).value='2026-12-06'; click('[data-act=\"addReading\"][data-kind=\"elec\"][data-meter=\"101\"]')"); await C.w.eval('flushSave()');
+  C.w.eval("OPS.length=0; currentPage='meter';render(); $('#mv_'+domId('elec','room:101')).value='3000'; $('#md_'+domId('elec','room:101')).value='2026-12-06'; click('[data-act=\"addReading\"][data-kind=\"elec\"][data-meter=\"room:101\"]')"); await C.w.eval('flushSave()');
   check('抄一次表 → 只寫入那一筆抄表（＋產生的電費應收）', C.w.eval('OPS.join()')==='upsert meter_readings 1 筆,upsert charges 1 筆', C.w.eval('OPS.join("、")'));
   C.w.eval("OPS.length=0; openTenantForm(data.tenants.find(t=>t.id==='s3')); $('#f_phone').value='0900-000-000'; click('[data-act=\"saveTenant\"]')"); await C.w.eval('flushSave()');
   check('改房客電話 → 只寫入那位房客', C.w.eval('OPS.join()')==='upsert tenants 1 筆', C.w.eval('OPS.join("、")'));
@@ -92,7 +94,8 @@ const MUTATE=[
     const V2=await boot(V1U, vst), N4=await boot(NEWU, vst);
     check('新版打開舊格式：每位房客的帳款和舊版相同', accs(V2.w)===accs(N4.w));
     check('新版打開舊格式：報表相同', ['accrual','due','cash'].every(b=>V2.w.eval(`JSON.stringify(reportEntries('${b}').map(e=>JSON.stringify([e.date,e.kind,e.amount,e.sub])).sort())`)===N4.w.eval(`JSON.stringify(reportEntries('${b}').map(e=>JSON.stringify([e.date,e.kind,e.amount,e.sub])).sort())`)));
-    check('新版打開舊格式：13 個分頁＋帳款視窗的金額（總覽、應收明細）和舊版相同', JSON.stringify(screensCore(V2.w))===JSON.stringify(screensCore(N4.w)));
+    { const a=screensCore(V2.w), b=screensCore(N4.w), i=a.findIndex((x,k)=>x!==b[k]), d=i<0?'':(()=>{ let j=0; while(a[i][j]===b[i][j]) j++; return `第 ${i} 個：舊…${a[i].slice(Math.max(0,j-60),j+80)}\n    新…${(b[i]||'').slice(Math.max(0,j-60),j+80)}`; })();
+    check('新版打開舊格式：13 個分頁＋帳款視窗的金額（總覽、應收明細）和舊版相同', i<0, d); }
     await new Promise(r=>setTimeout(r,20)); await N4.w.eval('flushSave()'); const nst=dump(N4.w);
     const empties=['docs','readings','maintenance','opex','bills','bankAdj','recons'].filter(t=>nst['suite:'+t]!==undefined);
     check('自動轉成新架構存回去：新表都有資料、舊表清空', JSON.parse(nst['suite:expenses']).length>0 && JSON.parse(nst['suite:meter_readings']).length>0 && empties.every(t=>JSON.parse(nst['suite:'+t]).length===0), empties.map(t=>t+'('+JSON.parse(nst['suite:'+t]).length+')').join(' '));

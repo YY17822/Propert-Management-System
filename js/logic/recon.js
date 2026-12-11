@@ -32,10 +32,10 @@ function bankFlows(aid){
     e.filter(x => x.payId === p.id && x.kind !== 'prepaid').forEach(x => x.room && rooms.add(x.room));
     return rooms.size ? [...rooms].sort().join('、') : roomAt(t, p.date);
   };
-  (data.payments || []).forEach(p => { if(acctOf(p) === aid) out.push({ id:p.id, date:p.date, src:'房客收款', desc:`${payRoom(p)} ${tName(p.tenantId)}・${p.method || ''}${p.note ? '・' + p.note : ''}`, amt: p.amount }); });
-  (data.refunds || []).forEach(r => { if(Number(r.payout) && acctOf(r) === aid) out.push({ id:r.id, date:r.date, src:'退款', desc:`${tRoom(r.tenantId, r.leaseId, r.date)} ${tName(r.tenantId)}・${REFUND_KINDS[r.kind]}${r.note ? '・' + r.note : ''}`, amt: -Number(r.payout) }); });
+  (data.payments || []).forEach(p => { if(acctOf(p) === aid) out.push({ id:p.id, date:p.date, src:'房客收款', desc:`${payRoom(p).split('、').map(roomCode).join('、')} ${tName(p.tenantId)}・${p.method || ''}${p.note ? '・' + p.note : ''}`, amt: p.amount }); });
+  (data.refunds || []).forEach(r => { if(Number(r.payout) && acctOf(r) === aid) out.push({ id:r.id, date:r.date, src:'退款', desc:`${roomCode(tRoom(r.tenantId, r.leaseId, r.date))} ${tName(r.tenantId)}・${REFUND_KINDS[r.kind]}${r.note ? '・' + r.note : ''}`, amt: -Number(r.payout) }); });
   // 支出付款（第 3 階段 3b）：一筆付款一筆；來源看沖到哪一類支出（好幾類寫「支出」），說明寫第一筆支出（好幾筆加「等 N 筆」）
-  const expDesc = m => m.category === 'maint' || m.category === 'equipment' ? `${m.location} ${m.item}` : m.category === 'bill' ? `${m.type}${m.from ? ' ' + md(m.from) + '～' + md(m.to) : ''}` : (m.item || m.type || '');
+  const expDesc = m => m.category === 'maint' || m.category === 'equipment' ? `${roomCode(m.location)} ${m.item}` : m.category === 'bill' ? `${m.type}${m.from ? ' ' + md(m.from) + '～' + md(m.to) : ''}` : (m.item || m.type || '');
   //   設備購置的付款排在其他支出前面（跟 4b 以前「設備」排在維護整修前面一樣）；來源照舊寫「設備」
   const isEquipPay = p => rowsWhere('expenseAllocations', 'paymentId', p.id).some(a => ((data.expenses || []).find(m => m.id === a.expenseId) || {}).category === 'equipment');
   const eps = data.expensePayments || [];

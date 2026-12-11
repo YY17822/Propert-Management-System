@@ -21,12 +21,12 @@ const STEPS=[
  "currentPage='tenant';tenantView='history';render()",
  "rptBasis='cash';currentPage='report';render()", "rptBasis='due';render()", "rptBasis='accrual';render()",
  ...['s1','s2','s3','s4','s5'].flatMap(id=>[`openAccount('${id}')`,`openTenantForm(data.tenants.find(t=>t.id==='${id}'))`,`openRates('${id}')`,`openMessage('${id}','overdue')`]),
- "currentPage='room';render(); click('[data-act=\"removeFromRoom\"][data-room=\"101\"]')",
+ "currentPage='room';render(); click('[data-act=\"removeFromRoom\"][data-room=\"'+RM('101')+'\"]')",
  "$('#mo_date').value='2026-11-15'; click('[data-act=\"doRemoveFromRoom\"]')",
  "currentPage='account';render()",
  "openAccount('s1')", "click('[data-act=\"editRentAmt\"]')", "click('[data-act=\"rentAmtFill\"][data-v=\"7500\"]'); click('[data-act=\"saveRentAmt\"]')",
- "data.meters['103']={initial:500,initialDate:'2026-11-15',readings:[{id:'a',date:'2026-12-01',value:560}]}; data.waterMeters['103']={initial:50,initialDate:'2026-11-15',readings:[{id:'b',date:'2026-12-01',value:53}]}",
- "currentPage='room';render(); click('[data-act=\"pickTenant\"][data-room=\"103\"]')", "click('[data-act=\"pickForRoom\"][data-id=\"s1\"]')", "$('#mi_date').value='2026-11-15'; click('[data-act=\"putInRoom\"]')",
+ "data.meters[RM('103')]={initial:500,initialDate:'2026-11-15',readings:[{id:'a',date:'2026-12-01',value:560}]}; data.waterMeters[RM('103')]={initial:50,initialDate:'2026-11-15',readings:[{id:'b',date:'2026-12-01',value:53}]}",
+ "currentPage='room';render(); click('[data-act=\"pickTenant\"][data-room=\"'+RM('103')+'\"]')", "click('[data-act=\"pickForRoom\"][data-id=\"s1\"]')", "$('#mi_date').value='2026-11-15'; click('[data-act=\"putInRoom\"]')",
  "openAccount('s1')",
  "data.tenants.push({id:'N',name:'取消的人',startDate:'2026-11-20',endDate:'2027-11-19',rent:7000,payCycle:'month',deposit:14000,elecRate:5,waterRate:15}); currentPage='account'; render()",
  "openAccount('N')", "$('#p_amount').value='21000'; if($('#p_deposit')) $('#p_deposit').value='14000'; click('[data-act=\"addPayment\"]')",
@@ -40,7 +40,7 @@ const STEPS=[
  "currentPage='account';render()", "openAccount('s4')",
  "openAccount('s4'); document.querySelector('.refund-box').open=true; $('#r_kind').value='deposit'; $('#r_kind').dispatchEvent(new Event('change',{bubbles:true})); $('#r_deduct').value='1500'; $('#r_deduct').dispatchEvent(new Event('input',{bubbles:true}))",
  "click('[data-act=\"addRefund\"]')",
- "currentPage='meter';render(); const el=document.querySelector('[data-chg=\"initial\"][data-meter=\"201\"][data-kind=\"elec\"]'); el.value='2900'; el.dispatchEvent(new Event('change',{bubbles:true})); if(typeof pendingOf==='function'){ const t=data.tenants.find(x=>x.id==='s3'); pendingOf(t).forEach(x=>applyPending(t,x.row.id)); save(); render(); }",
+ "currentPage='meter';render(); const el=document.querySelector('[data-chg=\"initial\"][data-meter=\"'+RM('201')+'\"][data-kind=\"elec\"]'); el.value='2900'; el.dispatchEvent(new Event('change',{bubbles:true})); if(typeof pendingOf==='function'){ const t=data.tenants.find(x=>x.id==='s3'); pendingOf(t).forEach(x=>applyPending(t,x.row.id)); save(); render(); }",
  "openAccount('s3'); const b=document.querySelector('[data-act=\"editPayDeposit\"]'); if(b) click('[data-act=\"editPayDeposit\"]')",
  "deleteTenant('s2')", "data.tenants.push({id:'Z',name:'Z'}); deleteTenant('Z')",
  "openMessage('s2','overdue')", "click('[data-act=\"go\"][data-page=\"settings\"]')",
@@ -71,7 +71,8 @@ if(process.env.AS_TABLES){
   vm.createContext(ctx); files.forEach(f=>vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),ctx));
   // 第 3 階段起：應收明細、沖帳是程式產生的表（改結構前的版本沒有），不比；帳款數字由畫面（view）比
   //   3a-4 起收款不再記「其中押金」（改成沖到押金那筆的沖帳），舊版的 legacy.deposit 也不比
-  asTables=j=>{ ctx.__j=j; return vm.runInContext(`(() => { const tb = toTables(JSON.parse(__j)); delete tb.charges; delete tb.payment_allocations;
+  asTables=j=>{ ctx.__j=j; return vm.runInContext(`(() => { const tb = toTables(migrateRoomIds(upgradeShape(JSON.parse(__j)))); delete tb.charges;   // 4c 起記憶體裡的房間是編號（舊版是房號），先轉成一樣再比
+    delete tb.payment_allocations;
     tb.payments.forEach(p => { if(p.legacy){ delete p.legacy.deposit; if(!Object.keys(p.legacy).length) delete p.legacy; } });
     tb.legacy_docs = tb.legacy_docs.filter(r => r.id !== 'ledgerV' && r.id !== 'msgRead' && r.id !== 'expPayV' && r.id !== 'equipExpV');
     tb.expenses = tb.expenses.filter(x => x.category !== 'equipment');            // 4b 起設備購置是支出（購入金額由報表、對帳比）
@@ -87,6 +88,8 @@ const sameNames=h=>h.replace(/data-acct="bankName"/g,'data-set="bankName"').repl
 // 帳款視窗：收款表單（3a-4c 起勾選沖帳）、收款紀錄（顯示沖了哪幾筆）是刻意改的畫面，兩邊都拿掉再比；總覽、應收明細、退款照樣比
 const cutBetween=(h,a,b)=>{ const i=h.indexOf(a); if(i<0) return h; const j=h.indexOf(b,i); return j<0 ? h : h.slice(0,i)+h.slice(j); };
 const sameModal=h=>cutBetween(cutBetween(h,'<div class="section">新增收款</div>','<div class="section">應收明細</div>'),'<div class="section">收款紀錄</div>','<details class="refund-box"');
+// 4c 起按鈕、選項的值是房間編號（room:101），畫面顯示的房號不變：比對時換回房號
+const noRoomId=h=>h.replace(/"room:([^"]*)"/g,'"$1"');
 // 第一個不同的地方（路徑：舊 → 新）
 const firstDiff=(a,b,p='')=>{ if(JSON.stringify(a)===JSON.stringify(b)) return ''; if(!a||!b||typeof a!=='object'||typeof b!=='object') return p+'：'+String(JSON.stringify(a)).slice(0,160)+' → '+String(JSON.stringify(b)).slice(0,160); for(const k of new Set([...Object.keys(a),...Object.keys(b)])){ const r=firstDiff(a[k],b[k],p+'.'+k); if(r) return r; } return p+'（順序不同）'; };
 const textDiff=(a,b)=>{ let i=0; while(i<a.length && a[i]===b[i]) i++; return '…'+a.slice(Math.max(0,i-60),i+100)+'\n    新：…'+b.slice(Math.max(0,i-60),i+100); };
@@ -96,11 +99,13 @@ const textDiff=(a,b)=>{ let i=0; while(i<a.length && a[i]===b[i]) i++; return '�
   const A=await boot(SA.url(path.basename(process.argv[2]))), B=await boot(SB.url(path.basename(process.argv[3])));
   const lsA=A.w.localStorage, lsB=B.w.localStorage; console.log('localStorage 可用:', !!lsA, !!lsB);
   const prep=x=>x.w.eval("var click=s=>document.querySelector(s).dispatchEvent(new MouseEvent('click',{bubbles:true}));");
-  prep(A); prep(B);
+  // 4c 起房間用編號（room:房號）；舊版用房號。步驟裡的房間用 RM('101')，兩邊各自換成自己的寫法
+  const prepRoom=x=>x.w.eval("var RM=no=>typeof roomIdOf==='function'?roomIdOf(no):no;");
+  prep(A); prep(B); prepRoom(A); prepRoom(B);
   let diff=0;
   for(let i=0;i<STEPS.length;i++){
     const snap=x=>{ x.log.length=0; let err=''; try{ x.w.eval(STEPS[i]); }catch(e){ err='THROW:'+e.message; }
-      return JSON.stringify({err, log:x.log.slice(), data:asTables(x.w.eval('JSON.stringify(data)')), view:(process.env.AS_TABLES && ['maint','opex','bills','expense'].includes(x.w.eval('currentPage'))) ? x.w.eval("JSON.stringify((data.expenses||[].concat(data.maintenance||[],data.opex||[],data.bills||[])).filter(x=>x.category!=='equipment').map(x=>[x.id,Number(x.amount)||0,paidOf(x)]).sort())") : (process.env.AS_TABLES && x.w.eval('currentPage')==='recon') ? x.w.eval('JSON.stringify({ bal: bookBalance(today()), flows: bankFlows().map(f=>[f.date,f.amt,f.src]) })') : noUnread(sameNames(x.w.document.getElementById('view').innerHTML)), modal:x.w.document.getElementById('modal').className+sameModal(x.w.document.getElementById('modalBox').innerHTML), tabs:noExpTabs(noUnread(x.w.document.getElementById('tabs').innerHTML)), ver:x.w.document.getElementById('version').textContent}); };
+      return JSON.stringify({err, log:x.log.slice(), data:asTables(x.w.eval('JSON.stringify(data)')), view:(process.env.AS_TABLES && ['maint','opex','bills','expense'].includes(x.w.eval('currentPage'))) ? x.w.eval("JSON.stringify((data.expenses||[].concat(data.maintenance||[],data.opex||[],data.bills||[])).filter(x=>x.category!=='equipment').map(x=>[x.id,Number(x.amount)||0,paidOf(x)]).sort())") : (process.env.AS_TABLES && x.w.eval('currentPage')==='recon') ? x.w.eval('JSON.stringify({ bal: bookBalance(today()), flows: bankFlows().map(f=>[f.date,f.amt,f.src]) })') : noRoomId(noUnread(sameNames(x.w.document.getElementById('view').innerHTML))), modal:x.w.document.getElementById('modal').className+noRoomId(sameModal(x.w.document.getElementById('modalBox').innerHTML)), tabs:noExpTabs(noUnread(x.w.document.getElementById('tabs').innerHTML)), ver:x.w.document.getElementById('version').textContent}); };
     const strip=j=>process.env.IGNORE_VER?JSON.stringify({...JSON.parse(j),ver:''}):j;
     const known=j=>{ if(!KNOWN_STEPS[i]) return j; const o=JSON.parse(j); KNOWN_STEPS[i].forEach(k=>{ o[k]='（已知差異，不比）'; }); return JSON.stringify(o); };
     const a=known(strip(snap(A))), b=known(strip(snap(B)));

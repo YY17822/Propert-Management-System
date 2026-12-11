@@ -39,7 +39,7 @@ check('最舊的應收先沖（第一筆有沖帳的應收日 ≤ 最後一筆�
   const due = ids.map(id => data.charges.find(c => c.id === id).dueDate); return due.join() === [...due].sort().join(); })()`));
 
 console.log('\n【2】新產生的應收不會自動沖；按「依序沖銷」才沖');
-run(`(() => { const m = data.meters['101'], last = m.readings.slice().sort((a, b) => a.date < b.date ? -1 : 1).pop();
+run(`(() => { const m = data.meters['room:101'], last = m.readings.slice().sort((a, b) => a.date < b.date ? -1 : 1).pop();
   m.readings.push({ id:'rNew', date:'2026-12-10', value: last.value + 100 }); syncLedger(); })()`);
 const util = run(`JSON.stringify(A().items.find(i => i.reading && i.reading.id === 'rNew' && i.kind === 'elec') || null)`);
 const ui = JSON.parse(util);

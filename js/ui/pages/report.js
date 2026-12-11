@@ -95,7 +95,7 @@ function renderReport(){
         <div class="section" style="margin-top:0">各位置收支 <span class="small muted" style="font-weight:400">（管銷是全棟共同費用，不分攤到房間）</span></div>
         ${roomRows.length ? `<div class="tbl-wrap"><table class="mtable rpt-table">
           <thead><tr><th>位置</th><th class="num">房租</th><th class="num">水電收入</th>${otherHead}<th class="num">設備</th><th class="num">維護整修</th><th class="num">帳單</th><th class="num">淨額</th></tr></thead>
-          <tbody>${roomRows.map(r => `<tr><td>${esc(r.l)}</td><td class="num">${money(r.rent)}</td><td class="num">${money(r.util)}</td><td class="num">${money(r.other)}</td><td class="num">${money(r.eq)}</td><td class="num">${money(r.mt)}</td><td class="num">${money(r.bill)}</td>
+          <tbody>${roomRows.map(r => `<tr><td>${esc(roomCode(r.l))}</td><td class="num">${money(r.rent)}</td><td class="num">${money(r.util)}</td><td class="num">${money(r.other)}</td><td class="num">${money(r.eq)}</td><td class="num">${money(r.mt)}</td><td class="num">${money(r.bill)}</td>
             <td class="num">${signMoney(r.net)}</td></tr>`).join('')}</tbody></table></div>`
           : '<div class="small muted">這段期間沒有資料</div>'}
       </div>

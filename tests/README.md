@@ -52,6 +52,7 @@ node tests/resilience.test.js
 ```
 node tests/lease.test.js [舊格式版本的資料夾]
 ```
+（舊格式版本：合約欄位還在房客身上、已經有 flushSave 的版本，例如 `git archive b302d30` 解出來的資料夾）
 房間的移入、移出只管水電；房租看合約：
 1. 合約期間移出房間：房租照收、水電停；房間保留給他，別人不能住進去
 2. 解約：房租算到解約日（最後一期按比例）；搬出、結清後才能完成
@@ -227,3 +228,23 @@ node tests/recon.test.js
 - export.test.js：舊版備份還原後的支出筆數不算設備購置（另外產生的）
 - storage.test.js：報表項目排序後比（順序沒有意義）；跨版本比對的支出不算設備購置
 - equivalence.test.js（跟改結構前比）：設備購置支出不比（購入金額由報表、對帳比）
+
+## rooms.test.js：房間編號（第 4 階段 4c）
+```
+node tests/rooms.test.js
+```
+記憶體裡的房間一律存房間編號（data.rooms 的 id，例如 room:101），畫面一律顯示房號：
+1. 範例資料：合約、入住、房客、支出、設備、電表水表的鍵都是編號；roomCode 顯示房號；車庫、公共區域看房間種類；
+   水電應收的產生來源跟以前一樣（util|elec:101|…，已沖帳的資料不會對不上）
+2. 舊資料（記房號）轉成編號；「全棟」、找不到的房號原樣留著；轉兩次結果一樣
+3. 第二棟也有 101：顯示都是 101、編號不同；房號找編號時目前這棟優先；房間清單只有這棟；
+   兩顆 101 電表各算各的、應收來源不重複；存成資料表再讀回來不會混；報表各位置分開算
+
+## 第 4 階段 4c 起的測試調整（完整改用房間編號）
+- lease.test.js、payables.test.js、allocation.test.js：記憶體的房間、電表的鍵、按鈕的 data-room／data-meter、
+  下拉選單的值改用編號（room:101）；畫面文字、報表顯示照樣比房號
+- model.test.js：舊情境資料先經過 migrateRoomIds 再轉資料表
+- baseline.js：讀進來的房間欄位（roomId、room、location）把 room:101 換回 101 再比，基準不用重做
+- storage.test.js、equivalence.test.js（跟改結構前比）：步驟裡的房間用 RM('101')，兩邊各自換成自己的寫法；
+  比對畫面時把屬性值 "room:101" 換回 "101"；equivalence 的舊版資料先 migrateRoomIds 再轉資料表
+- 電表資料表依房間順序存（編號不像房號會自動照數字排）

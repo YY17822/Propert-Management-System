@@ -26,12 +26,12 @@ const stayBounds = (l, s) => ({ from: s.moveIn || (l && l.startDate) || '', to: 
 function moveInBlock(no, id, d, exceptSid){
   const holder = roomHolder(no, id);
   if(holder){ const o = tenantOfLease(holder);
-    return `${no} 還是「${o ? o.name : '其他房客'}」的合約（${holder.startDate} ～ ${holder.terminatedAt || holder.endDate || '未定'}），合約結束前不能讓其他人住進去`; }
+    return `${roomCode(no)} 還是「${o ? o.name : '其他房客'}」的合約（${holder.startDate} ～ ${holder.terminatedAt || holder.endDate || '未定'}），合約結束前不能讓其他人住進去`; }
   const last = staysOf(id).filter(s => s.moveOut && s.id !== exceptSid).pop();
   if(last && d < last.moveOut) return `入住日不能早於上一段的退租日 ${last.moveOut}`;
   const clash = (data.stays || []).find(s => s.roomId === no && s.tenantId !== id && !s.needsCheck && (!s.moveOut || s.moveOut > d) && (s.moveIn || '') <= d);
   if(clash){ const o = data.tenants.find(x => x.id === clash.tenantId);
-    return `${no} 在 ${d} 還是「${o ? o.name : '其他房客'}」的入住期間（退租日 ${clash.moveOut || '未填'}），入住日要在他退租當天或之後`; }
+    return `${roomCode(no)} 在 ${d} 還是「${o ? o.name : '其他房客'}」的入住期間（退租日 ${clash.moveOut || '未填'}），入住日要在他退租當天或之後`; }
   return '';
 }
 // 修改入住日：只限入住日還沒到的那段（已經入住的，度數已經從那天開始算，不能改）

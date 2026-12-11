@@ -70,7 +70,7 @@ function buildMessage(t, kind, r){
   const ba = receivingAccount(), acct = [ba.bankName, ba.accountNo].filter(Boolean).join(' ') + (ba.holder ? `（戶名：${ba.holder}）` : '');
   const detail2 = detail + (r.credit > 0 ? `\n・已收到的 ${money(r.credit)}（已扣除）` : '');
   const map = {
-    '{姓名}': t.name, '{房號}': (r => r === '車庫' ? '車庫' : r ? r + ' 房' : '您的租約')(lastRoomOf(t)),
+    '{姓名}': t.name, '{房號}': (r => isGarage(r) ? roomCode(r) : r ? roomCode(r) + ' 房' : '您的租約')(lastRoomOf(t)),
     '{應繳日}': r.due ? md(r.due) : md(r.items[0].due), '{明細}': detail2, '{金額}': money(r.total),
     '{逾期天數}': String(r.days ?? 0), '{收款帳號}': acct || '（請到「設定」填寫收款帳號）'
   };

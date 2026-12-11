@@ -209,10 +209,11 @@ const HANDLED_KEYS = ['tenants','leases','leaseRateChanges','leaseEvents','stays
   'equipment','bankAdj','recons','notes','contracts','misc','meters','waterMeters','settings','bank','reconCleared','v2',
   'properties','rooms','bankAccounts','charges','allocations','expensePayments','expenseAllocations'];
 
+// 房間的轉換（4c 起記憶體裡也是房間編號）：存檔時記憶體的值 → 房間編號（舊資料還是房號的也認得）；讀檔時照原樣
 function modelCtx(rooms){
-  const byCode = new Map(), byId = new Map();
-  (rooms || []).forEach(r => { byCode.set(r.code, r.id); byId.set(r.id, r.code); });
-  return { roomId: code => (code && byCode.get(code)) || null, roomCode: id => byId.get(id) || '' };
+  const byCode = new Map(), ids = new Set();
+  (rooms || []).forEach(r => { ids.add(r.id); if(!byCode.has(r.code)) byCode.set(r.code, r.id); });
+  return { roomId: v => !v ? null : ids.has(v) ? v : (byCode.get(v) || null), roomCode: id => id || '' };
 }
 
 // ---------- 舊格式 data → 新架構資料表 ----------
@@ -248,11 +249,13 @@ function toTables(d){
   tb.stays = (d.stays || []).map(x => packRow(SPEC.stays, x, ctx, prop));
   // 電表、水表、抄表（沒有任何內容的表不存，需要時畫面會再建立）
   [['elec', d.meters], ['water', d.waterMeters]].forEach(([kind, store]) => {
-    Object.entries(store || {}).forEach(([code, m]) => {
+    // 依房間順序存（4c 起鍵是房間編號，不像房號會自動照數字排；不在房間清單的表排最後）
+    const order = id => { const i = (d.rooms || []).findIndex(r => r.id === id); return i < 0 ? Infinity : i; };
+    Object.entries(store || {}).map((e, i) => [e, order(ctx.roomId(e[0])), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]).forEach(([code, m]) => {
       m = m || {};
       const { readings, ...rest } = m;
       if((rest.initial === '' || rest.initial == null) && !rest.initialDate && !(readings || []).length && Object.keys(rest).length <= 1) return;
-      const id = kind + ':' + code, room = ctx.roomId(code);
+      const id = kind + ':' + meterKey(ctx.roomId(code) || code), room = ctx.roomId(code);   // 表的編號：elec:房號（4c 以前的房間）
       const row = { id, ...prop, ...(room ? { room_id: room } : {}), kind, active: true, ...mapTo(SPEC.meters, m, ctx) };
       const st = stashOf(m, mapFrom(SPEC.meters, row, ctx), ['readings']) || {};
       if(!room) st.$code = code;                                   // 房號不在房間清單裡：記下原本的房號
@@ -326,7 +329,7 @@ function fromTables(tb){
   const readingsOf = new Map();
   T('meter_readings').forEach(r => { if(!readingsOf.has(r.meter_id)) readingsOf.set(r.meter_id, []); readingsOf.get(r.meter_id).push(r); });
   T('meters').forEach(r => {
-    const code = (r.legacy && r.legacy.$code) || ctx.roomCode(r.room_id);
+    const code = (r.legacy && r.legacy.$code) || r.room_id;          // 記憶體裡用房間編號當鍵（4c 起）
     const { $code, ...st } = r.legacy || {};
     const m = applyStash({ ...mapFrom(SPEC.meters, r, ctx),
       readings: (readingsOf.get(r.id) || []).map(x => applyStash({ id: x.id.slice(r.id.length + 1), ...mapFrom(SPEC.readings, x, ctx), ...(x.is_swap ? { swap: true } : {}) }, x.legacy)) }, st);

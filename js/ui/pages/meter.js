@@ -11,7 +11,7 @@ function meterImpactText(kind, room, change, what, ask){
     + ask;
 }
 function confirmMeterChange(kind, room, change, what){
-  const txt = meterImpactText(kind, room, change, `修改 ${room} ${kind === 'elec' ? '電表' : '水表'}的${what}`, '初始度數／初始日期只在第一次設定表的時候填。確定要修改嗎？');
+  const txt = meterImpactText(kind, room, change, `修改 ${roomCode(room)} ${kind === 'elec' ? '電表' : '水表'}的${what}`, '初始度數／初始日期只在第一次設定表的時候填。確定要修改嗎？');
   return !txt || confirm(txt);
 }
 const domId = (kind, id) => kind + '_' + roomList().concat(['公共用電','公共用水']).indexOf(id);
@@ -89,7 +89,7 @@ function addReading(kind, id){
   if(warn && !confirm(`${date} 的度數 ${value} ${warn}，可能打錯了。\n\n確定要存嗎？`)) return;
   const rec = { id:'r'+Date.now(), date, value };
   if(m.readings.some(r => r.date > date)){              // 補登在兩筆舊抄表中間：會改到已經算好的水電費，先列出影響
-    const txt = meterImpactText(kind, id, () => { m.readings.push(rec); }, `補登 ${id} ${date} 的抄表（${val} 度）`, '確定要補登嗎？');
+    const txt = meterImpactText(kind, id, () => { m.readings.push(rec); }, `補登 ${roomCode(id)} ${date} 的抄表（${val} 度）`, '確定要補登嗎？');
     if(txt && !confirm(txt)) return;
   }
   m.readings.push(rec);
@@ -122,7 +122,7 @@ function saveReading(kind, id, rid, back){
   if(warn && !confirm(`${date} 的度數 ${value} ${warn}，可能打錯了。\n\n確定要存嗎？`)) return;
   const from = `${r.date}・${r.value} 度`;
   const edit = () => { const x = m.readings.find(x => x.id === rid); x.date = date; x.value = value; };   // 試算會換掉物件，每次重新找
-  const txt = meterImpactText(kind, id, edit, `把 ${id} 的抄表 ${from} 改成 ${date}・${value} 度`, '確定要修改嗎？');
+  const txt = meterImpactText(kind, id, edit, `把 ${roomCode(id)} 的抄表 ${from} 改成 ${date}・${value} 度`, '確定要修改嗎？');
   if(txt && !confirm(txt)) return;
   edit();
   save(); render(); done();
@@ -131,7 +131,7 @@ function deleteReading(kind, id, rid){
   const m = meterOf(kind, id), r = m.readings.find(x => x.id === rid);
   const what = r.swap ? `換表紀錄（舊表 ${r.oldValue} → 新表 ${r.value}）` : `抄表紀錄（${r.value} 度）`;
   const txt = meterImpactText(kind, id, () => { m.readings = m.readings.filter(x => x.id !== rid); },
-    `刪除 ${id} ${r.date} 的${what}`, '確定要刪除嗎？');
+    `刪除 ${roomCode(id)} ${r.date} 的${what}`, '確定要刪除嗎？');
   if(!confirm(txt || `確定刪除 ${r.date} 的${what}？`)) return;
   m.readings = m.readings.filter(x => x.id !== rid);
   save(); render();
@@ -176,7 +176,7 @@ function saveSwap(kind, id, rid, back){
   if(warn && !confirm(`${warn}，可能打錯了。\n\n確定要存嗎？`)) return;
   const rec = { id: rid || 'r' + Date.now(), date, value, swap: true, oldValue, note };
   const change = () => { m.readings = m.readings.filter(x => x.id !== rec.id).concat([rec]); };
-  const txt = meterImpactText(kind, id, change, `${rid ? '修改' : '記錄'} ${id} ${date} 換表（舊表 ${oldValue} → 新表 ${value}）`, '確定要存嗎？');
+  const txt = meterImpactText(kind, id, change, `${rid ? '修改' : '記錄'} ${roomCode(id)} ${date} 換表（舊表 ${oldValue} → 新表 ${value}）`, '確定要存嗎？');
   if(txt && !confirm(txt)) return;
   change();
   save(); render(); done();

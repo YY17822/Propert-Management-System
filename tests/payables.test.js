@@ -31,7 +31,7 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   check('每筆支出的已付金額跟原本一樣', want===got, got.slice(0,120));
   check('支出不再有 paid 欄位；每筆付款的日期＝那筆支出的日期', !w.eval("data.expenses.some(m=>'paid' in m)")
     && w.eval("data.expensePayments.every(p=>{ const a=data.expenseAllocations.find(x=>x.paymentId===p.id); const m=a&&data.expenses.find(x=>x.id===a.expenseId); return !a || (m && m.date===p.date); })"));
-  w.eval("var dOld = { expenses:[{id:'mc',category:'maint',date:'2026-11-01',location:'101',type:'維修',item:'舊的已勾稽',amount:500,paid:500}], reconCleared:['mc'], properties:data.properties }; migrateExpensePay(dOld)");
+  w.eval("var dOld = { expenses:[{id:'mc',category:'maint',date:'2026-11-01',location:'room:101',type:'維修',item:'舊的已勾稽',amount:500,paid:500}], reconCleared:['mc'], properties:data.properties }; migrateExpensePay(dOld)");
   check('對帳勾稽：勾的是支出 → 改成勾那筆付款', w.eval("JSON.stringify(dOld.reconCleared)")==='["ep:mc"]' && w.eval("JSON.stringify(dOld.expensePayments.map(p=>[p.id,p.date,p.amount]))")==='[["ep:mc","2026-11-01",500]]', w.eval("JSON.stringify(dOld.reconCleared)"));
   check('存成資料表符合規格', w.eval("validateAll(toTables(JSON.parse(JSON.stringify(data)))).length")===0, w.eval("validateAll(toTables(JSON.parse(JSON.stringify(data)))).slice(0,2).join('；')"));
 
@@ -157,8 +157,8 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   check('支出分頁按編輯 → 打開設備表單，列出付款紀錄', !!w.document.querySelector('#e_name') && w.eval("$('#e_name').value")==='熱水器' && !!w.document.querySelector('[data-act="deleteExpPay"]'));
   w.__alerts.length=0; w.eval("$('#e_price').value='2000'; click('[data-act=\"saveEquip\"]')");
   check('已付 3,000，購入金額改成 2,000 → 擋下', w.__alerts.some(a=>a.includes('購入金額不能比已付的少')) && w.eval(`equipExpenseOf('${eq2}').amount`)===9000, w.__alerts[0]);
-  w.eval("$('#e_price').value='9500'; $('#e_location').value='103'; click('[data-act=\"saveEquip\"]')");
-  check('改購入金額、位置 → 支出跟著改', w.eval(`JSON.stringify((x=>[x.amount,x.location,unpaidOf(x)])(equipExpenseOf('${eq2}')))`)==='[9500,"103",6500]');
+  w.eval("$('#e_price').value='9500'; $('#e_location').value='room:103'; click('[data-act=\"saveEquip\"]')");
+  check('改購入金額、位置 → 支出跟著改', w.eval(`JSON.stringify((x=>[x.amount,x.location,unpaidOf(x)])(equipExpenseOf('${eq2}')))`)==='[9500,"room:103",6500]');
   conf=''; w.confirm=m=>{ conf=m; return true; };
   w.eval(`deleteEquip('${eq2}')`);
   check('刪除設備 → 設備購置支出、只付它的付款一起刪（確認視窗有寫）', !w.eval(`equipExpenseOf('${eq2}')`) && !w.eval(`data.expenseAllocations.some(a=>a.expenseId==='${x2}')`) && conf.includes('設備購置支出') && conf.includes('會一起刪掉'), conf.split('\n').slice(-2).join(' '));

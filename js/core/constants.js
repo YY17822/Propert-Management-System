@@ -10,4 +10,5 @@ const PAY_CYCLE = { month:'月繳', quarter:'季繳', year:'年繳' };
 const UTIL_MODE = { monthly:'每月 5 號收款', withRent:'跟房租一起收' };
 const CYCLE_MONTHS = { month:1, quarter:3, year:12 };
 const PAY_METHODS  = ['轉帳','現金','其他'];
-const locLabel = l => l === '車庫' ? '🚗 車庫' : l === '公共區域' ? '🏢 公共區域' : '🚪 ' + l;
+// 位置的標籤（l＝房間編號，4c 起）：車庫、公共區域依房間種類加圖示
+const locLabel = l => isGarage(l) ? '🚗 ' + roomCode(l) : isCommonArea(l) ? '🏢 ' + roomCode(l) : '🚪 ' + roomCode(l);

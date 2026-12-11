@@ -74,16 +74,16 @@ function buildExportWorkbook(){
       ...sheetOrder.map(t => ['資料表：' + exportSheetName(t), (tables[t] || []).length + ' 筆'])
     ]);
     // 帳款總覽
-    const stateText = t => t.archived ? '歷史房客' : t.roomId ? '住在 ' + t.roomId : (STATE_TAG[tenantState(t)] || '');
+    const stateText = t => t.archived ? '歷史房客' : t.roomId ? '住在 ' + roomCode(t.roomId) : (STATE_TAG[tenantState(t)] || '');
     addSheet(wb, '帳款總覽', ['房號', '姓名', '狀態', '到期應收', '已收（已扣退款）', '尚欠', '預收', '押金', '押金已收', '押金已退還'],
       data.tenants.map(t => { const a = accountOf(t), dep = a.items.filter(i => i.deposit);
-        return [lastRoomOf(t), t.name, stateText(t), a.dueTotal, a.paid, Math.max(0, a.balance), Math.max(0, -a.balance),
+        return [roomCode(lastRoomOf(t)), t.name, stateText(t), a.dueTotal, a.paid, Math.max(0, a.balance), Math.max(0, -a.balance),
                 dep.reduce((x, i) => x + (i.origAmount ?? i.amount), 0), dep.reduce((x, i) => x + (i.refunded ? i.origAmount : i.covered), 0),
                 dep.filter(i => i.refunded).map(i => i.refunded).join('、')]; }), [3,4,5,6,7,8]);
     // 應收明細
     const now = today();
     addSheet(wb, '應收明細', ['房客', '房號', '應收日', '項目', '說明', '金額', '已收', '未收', '已到期'],
-      data.tenants.flatMap(t => accountOf(t).items.map(i => [t.name, (leaseById(i.leaseId) || {}).roomId || lastRoomOf(t), i.due, i.type, i.desc,
+      data.tenants.flatMap(t => accountOf(t).items.map(i => [t.name, roomCode((leaseById(i.leaseId) || {}).roomId || lastRoomOf(t)), i.due, i.type, i.desc,
         i.amount, i.covered, i.amount - i.covered, i.due <= now ? '是' : ''])), [5,6,7]);
     // 每月收支
     const mh = ['月份', '房租', '水電收入', '其他收入', '收入合計', ...EXP_KINDS.map(([, n]) => n), '支出合計', '淨額'];
