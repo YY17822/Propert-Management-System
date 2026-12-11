@@ -14,7 +14,43 @@ const templatesOf = cat => (data.expenseTemplates || []).filter(x => x.category 
      data.expenseAllocations：{ id, paymentId, expenseId, amount }（哪筆付款沖哪筆支出、沖多少）
    一筆付款可以沖好幾筆支出；一筆支出可以分好幾次付。已付多少＝沖帳合計（不另外存）
    ========================================================= */
-const EXP_CAT_LABEL = { maint:'維護整修', opex:'管銷', bill:'帳單', equipment:'設備購置' };
+/* ---------------------------------------------------------
+   支出大類別（4e 之後）：內建四類＋使用者自己新增的；全系統共用（data.settings.expCats，存在 legacy_docs 的 settings）
+     內建：maint 維護整修、opex 管銷、bill 帳單、equipment 設備購置（不能刪，可以改名稱、排序、停用）
+     新增的：key 'xc…'，base 是比照哪一類的表單和計算（maint：記位置、可連設備；opex：不分房間）
+       那類的支出 category 存 base（計算跟 base 一樣），另外記 group＝大類別的 key（資料表 expenses.group_key）
+     停用（hidden）：新增支出時不能選，已有的紀錄照樣顯示
+   --------------------------------------------------------- */
+const BUILTIN_EXP_CATS = [{ key:'maint', label:'維護整修', base:'maint' }, { key:'opex', label:'管銷', base:'opex' },
+                          { key:'bill', label:'帳單', base:'bill' }, { key:'equipment', label:'設備購置', base:'equipment' }];
+const EXP_CAT_BASES = { maint: '比照維護整修：記位置（房間、公共區域），可以連到設備', opex: '比照管銷：不分房間（全棟）' };
+function expCatList(){
+  const saved = Array.isArray(data && data.settings && data.settings.expCats) ? data.settings.expCats : [];
+  const out = [], seen = new Set();
+  saved.forEach(c => {
+    if(!c || !c.key || seen.has(c.key)) return;
+    const b = BUILTIN_EXP_CATS.find(x => x.key === c.key);
+    if(!b && !EXP_CAT_BASES[c.base]) return;
+    seen.add(c.key);
+    out.push({ key: c.key, label: c.label || (b ? b.label : c.key), base: b ? b.base : c.base, hidden: !!c.hidden, builtin: !!b });
+  });
+  BUILTIN_EXP_CATS.forEach(b => { if(!seen.has(b.key)) out.push({ ...b, hidden: false, builtin: true }); });
+  return out;
+}
+const expCatByKey = k => expCatList().find(c => c.key === k) || null;
+const expCatLabel = k => (expCatByKey(k) || {}).label || k;
+// 一筆支出（或樣板）屬於哪個大類別：新增的大類別看 group，其他看 category
+const expKey = x => x && x.group && expCatByKey(x.group) ? x.group : (x && x.category);
+const isCustomCat = k => !!k && !BUILTIN_EXP_CATS.some(b => b.key === k) && !!expCatByKey(k);   // 使用者新增、還存在的大類別
+// 大類別的名稱（舊程式用 EXP_CAT_LABEL[類別]）：跟著設定的名稱
+const EXP_CAT_LABEL = new Proxy({}, { get: (_, k) => typeof k === 'string' ? expCatLabel(k) : undefined });
+// 存設定（全系統）：只存跟預設不同的必要內容（順序、名稱、停用、新增的）
+function saveExpCats(list){
+  data.settings = data.settings || {};
+  data.settings.expCats = list.map(c => ({ key: c.key, label: c.label, ...(c.builtin ? {} : { base: c.base }), ...(c.hidden ? { hidden: true } : {}) }));
+}
+// 新增的大類別的子類別：存在這棟的設定（propSettings().catTypes[key]），預設只有「其他」
+const catTypesOf = k => { const t = ((settingsOf().catTypes || {})[k]); return Array.isArray(t) && t.length ? t : ['其他']; };
 // 已付金額：沖到這筆支出的合計
 const paidOf = m => rowsWhere('expenseAllocations', 'expenseId', m.id).reduce((a, x) => a + x.amount, 0);
 // 還沒付清的金額（金額空白的不算）

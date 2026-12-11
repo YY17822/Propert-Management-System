@@ -17,6 +17,7 @@ function toggleRptProp(id){
 }
 const signMoney = v => `<span style="color:${v >= 0 ? '#2f8a3a' : 'var(--bad)'}">${v < 0 ? '－' : ''}${money(Math.abs(v))}</span>`;
 function renderReport(){
+  const EXP_KINDS = expKinds(), LK = locKinds();   // 支出種類（含新增的大類別）；比照維護整修的新增類別也列在各位置
   const pids = rptPids(), multi = pids.length > 1, pName = id => (propertyById(id) || {}).name || '';
   const all = reportEntries(rptBasis, pids);
   const list = all.filter(e => inRange(e.date, rptFrom, rptTo || today()));   // 沒有選結束日時，只算到今天（不把未來的房租算進來）
@@ -50,9 +51,9 @@ function renderReport(){
   const roomRows = locs.map(([pid, l]) => {
     const inL = list.filter(e => e.room === l && e.pid === pid);
     const r = { l, label: (multi ? pName(pid) + ' ' : '') + roomCode(l), rent: sum(inL, e => e.kind==='rent'), other: sum(inL, e => e.kind==='prepaid' || e.kind==='other'), util: sum(inL, e => e.kind==='util'),
-                eq: sum(inL, e => e.kind==='equip'), mt: sum(inL, e => e.kind==='maint'), bill: sum(inL, e => e.kind==='bill') };
-    r.net = r.rent + r.util + r.other - r.eq - r.mt - r.bill; return r;
-  }).filter(r => r.rent || r.util || r.other || r.eq || r.mt || r.bill);
+                eq: sum(inL, e => e.kind==='equip'), mt: sum(inL, e => e.kind==='maint'), bill: sum(inL, e => e.kind==='bill'), cx: LK.map(([k]) => sum(inL, e => e.kind === k)) };
+    r.net = r.rent + r.util + r.other - r.eq - r.mt - r.bill - r.cx.reduce((a, v) => a + v, 0); return r;
+  }).filter(r => r.rent || r.util || r.other || r.eq || r.mt || r.bill || r.cx.some(v => v));
   // 各物件收支（選了好幾棟才有）
   const propRows = multi ? pids.map(pid => { const inP = list.filter(e => e.pid === pid), inc = sum(inP, e => isIncome(e.kind)), exp = sum(inP, e => !isIncome(e.kind));
     return { pid, inc, exp, net: inc - exp }; }) : [];
@@ -103,10 +104,10 @@ function renderReport(){
           ${rptBasis === 'cash' && byKind('prepaid') ? line('　預收款（尚未對應帳款）', byKind('prepaid')) : ''}
           ${line('收入合計', income, 'total')}
           <tr class="grp"><td>支出</td><td></td></tr>
-          ${line('　設備購置', byKind('equip'), '', breakdown('equip'))}
-          ${line('　維護整修', byKind('maint'), '', breakdown('maint'))}
-          ${line('　管銷', byKind('opex'), '', breakdown('opex'))}
-          ${line('　帳單', byKind('bill'), '', breakdown('bill'))}
+          ${line('　' + esc(expCatLabel('equipment')), byKind('equip'), '', breakdown('equip'))}
+          ${line('　' + esc(expCatLabel('maint')), byKind('maint'), '', breakdown('maint'))}
+          ${line('　' + esc(expCatLabel('opex')), byKind('opex'), '', breakdown('opex'))}
+          ${line('　' + esc(expCatLabel('bill')), byKind('bill'), '', breakdown('bill'))}${EXP_KINDS.slice(4).filter(([k]) => byKind(k)).map(([k, n]) => line('　' + esc(n), byKind(k), '', breakdown(k))).join('')}
           ${line('支出合計', expense, 'total')}
           <tr class="net"><td>淨額</td><td class="num">${signMoney(net)}</td></tr>
         </tbody></table></div>
@@ -121,8 +122,8 @@ function renderReport(){
       <div class="person">
         <div class="section" style="margin-top:0">各位置收支 <span class="small muted" style="font-weight:400">（管銷是全棟共同費用，不分攤到房間）</span></div>
         ${roomRows.length ? `<div class="tbl-wrap"><table class="mtable rpt-table">
-          <thead><tr><th>位置</th><th class="num">房租</th><th class="num">水電收入</th>${otherHead}<th class="num">設備</th><th class="num">維護整修</th><th class="num">帳單</th><th class="num">淨額</th></tr></thead>
-          <tbody>${roomRows.map(r => `<tr><td>${esc(r.label)}</td><td class="num">${money(r.rent)}</td><td class="num">${money(r.util)}</td><td class="num">${money(r.other)}</td><td class="num">${money(r.eq)}</td><td class="num">${money(r.mt)}</td><td class="num">${money(r.bill)}</td>
+          <thead><tr><th>位置</th><th class="num">房租</th><th class="num">水電收入</th>${otherHead}<th class="num">${esc(EXP_KINDS[0][1])}</th><th class="num">${esc(EXP_KINDS[1][1])}</th><th class="num">${esc(EXP_KINDS[3][1])}</th>${LK.map(([, n]) => `<th class="num">${esc(n)}</th>`).join('')}<th class="num">淨額</th></tr></thead>
+          <tbody>${roomRows.map(r => `<tr><td>${esc(r.label)}</td><td class="num">${money(r.rent)}</td><td class="num">${money(r.util)}</td><td class="num">${money(r.other)}</td><td class="num">${money(r.eq)}</td><td class="num">${money(r.mt)}</td><td class="num">${money(r.bill)}</td>${r.cx.map(v => `<td class="num">${money(v)}</td>`).join('')}
             <td class="num">${signMoney(r.net)}</td></tr>`).join('')}</tbody></table></div>`
           : '<div class="small muted">這段期間沒有資料</div>'}
       </div>

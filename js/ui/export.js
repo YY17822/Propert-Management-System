@@ -55,7 +55,7 @@ function monthRows(basis){
   return Object.keys(byM).sort().map(m => {
     const s = f => Math.round(byM[m].filter(f).reduce((a, e) => a + e.amount, 0));
     const rent = s(e => e.kind === 'rent'), util = s(e => e.kind === 'util'), other = s(e => e.kind === 'other' || e.kind === 'prepaid');
-    const exp = EXP_KINDS.map(([k]) => s(e => e.kind === k)), inc = rent + util + other, out = exp.reduce((a, x) => a + x, 0);
+    const exp = expKinds().map(([k]) => s(e => e.kind === k)), inc = rent + util + other, out = exp.reduce((a, x) => a + x, 0);
     return [m, rent, util, other, inc, ...exp, out, inc - out];
   });
 }
@@ -87,7 +87,7 @@ function buildExportWorkbook(){
       data.tenants.flatMap(t => accountOf(t).items.map(i => [t.name, roomCode((leaseById(i.leaseId) || {}).roomId || lastRoomOf(t)), i.due, i.type, i.desc,
         i.amount, i.covered, i.amount - i.covered, i.due <= now ? '是' : ''])), [5,6,7]);
     // 每月收支
-    const mh = ['月份', '房租', '水電收入', '其他收入', '收入合計', ...EXP_KINDS.map(([, n]) => n), '支出合計', '淨額'];
+    const mh = ['月份', '房租', '水電收入', '其他收入', '收入合計', ...expKinds().map(([, n]) => n), '支出合計', '淨額'];
     const mcols = mh.map((_, k) => k).slice(1);
     addSheet(wb, '每月收支（權責）', mh, monthRows('accrual'), mcols);
     addSheet(wb, '每月收支（現金）', mh.map(h => h === '其他收入' ? '其他收入／預收' : h), monthRows('cash'), mcols);

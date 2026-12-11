@@ -71,16 +71,16 @@ function openExpPay(id){
     <h3>付款</h3>
     <div class="form" style="margin-top:8px">
       <label>付款日期<input type="date" id="ep_date" value="${today()}" max="${today()}"></label>
-      <label>金額<input type="number" min="0" id="ep_amount" value="${left}"></label>
+      <label>金額<input type="number" min="0" id="ep_amount" value="" placeholder="實付金額（未付 ${money(left)}）"></label>
       <label>方式<select id="ep_method">${PAY_METHODS.map(m => `<option>${m}</option>`).join('')}</select></label>
       <label>對象／廠商<input id="ep_vendor" value="${esc(x.vendor || '')}"></label>
       <label class="full">備註<input id="ep_note" placeholder="例如：轉帳末五碼"></label>
     </div>
-    <div class="small" style="margin-top:10px">這筆付款要沖哪幾筆支出（沒勾的錢留著當未沖銷付款）</div>
+    <div class="small" style="margin-top:10px">這筆付款要沖哪幾筆支出（填了金額會從最上面依序勾，可以再改；沒勾的錢留著當未沖銷付款）</div>
     <div class="tbl-wrap"><table class="mtable exp-alloc"><thead><tr><th></th><th>日期</th><th>項目</th><th class="num">未付</th><th class="num">這筆付</th></tr></thead><tbody>
-    ${rows.map(m => `<tr><td><input type="checkbox" class="ep_chk" data-exp="${m.id}" ${m.id === id ? 'checked' : ''}></td><td>${esc(m.date || '')}</td>
+    ${rows.map(m => `<tr><td><input type="checkbox" class="ep_chk" data-exp="${m.id}"></td><td>${esc(m.date || '')}</td>
       <td class="desc">${esc(expDescOf(m))}</td><td class="num">${money(unpaidOf(m))}</td>
-      <td class="num"><input type="number" min="0" class="ep_use" data-exp="${m.id}" data-left="${unpaidOf(m)}" data-what="${esc(expDescOf(m))}" value="${m.id === id ? left : ''}" style="width:96px"></td></tr>`).join('')}
+      <td class="num"><input type="number" min="0" class="ep_use" data-exp="${m.id}" data-left="${unpaidOf(m)}" data-what="${esc(expDescOf(m))}" value="" style="width:96px"></td></tr>`).join('')}
     </tbody></table></div>
     <div id="ep_sum" class="small muted" style="margin-top:4px"></div>
     <div class="form-actions"><button class="btn" data-act="closeModal">取消</button>

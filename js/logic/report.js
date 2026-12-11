@@ -116,8 +116,8 @@ function reportEntries(basis, pids){   // basis：accrual 權責／due 按應收
   if(cash) out.push(...expenseCashEntries(inP));
   else {
     each('equipment', x => out.push({ date:x.date, kind:'equip', amount: Number(x.amount)||0, room:x.location, sub:x.item }));   // 設備購置（4b 起是支出）
-    each('maint', m => out.push({ date:m.date, kind:'maint', amount: Number(m.amount)||0, room:m.location, sub:m.type }));
-    each('opex', x => out.push({ date:x.date, kind:'opex', amount: Number(x.amount)||0, room:'', sub:x.type }));
+    each('maint', m => out.push({ date:m.date, kind:rptKind(m), amount: Number(m.amount)||0, room:m.location, sub:m.type }));
+    each('opex', x => out.push({ date:x.date, kind:rptKind(x), amount: Number(x.amount)||0, room:'', sub:x.type }));
     // 帳單：權責 → 依帳單期間攤；按應收日 → 帳單日期
     each('bill', b => {
       const room = b.location || '全棟';
@@ -130,14 +130,13 @@ function reportEntries(basis, pids){   // basis：accrual 權責／due 按應收
 // 現金報表的支出：每一筆付款，照沖帳算在付款那天（類別、位置看沖到的那筆支出）；沒沖到支出的部分算管銷「未沖銷付款」
 function expenseCashEntries(inP = isHere){
   const out = [], byId = new Map((data.expenses || []).map(m => [m.id, m])), R = propOf();
-  const KIND = { maint:'maint', opex:'opex', bill:'bill', equipment:'equip' };
   (data.expensePayments || []).filter(p => inP(R.expensePayment(p))).forEach(p => {
     const pid = R.expensePayment(p);
     let used = 0;
     rowsWhere('expenseAllocations', 'paymentId', p.id).forEach(a => {
       const m = byId.get(a.expenseId); if(!m) return;
       used += a.amount;
-      out.push({ date:p.date, kind: KIND[m.category] || 'opex', amount:a.amount,
+      out.push({ date:p.date, kind: rptKind(m), amount:a.amount,
                  room: m.category === 'bill' ? (m.location || '全棟') : m.category === 'opex' ? '' : (m.location || ''), sub: m.category === 'equipment' ? m.item : m.type, pid });
     });
     if(p.amount - used) out.push({ date:p.date, kind:'opex', amount:p.amount - used, room:'', sub:'未沖銷付款', pid });
@@ -145,4 +144,13 @@ function expenseCashEntries(inP = isHere){
   return out;
 }
 const isIncome = k => k === 'rent' || k === 'util' || k === 'prepaid' || k === 'other';
-const EXP_KINDS = [['equip','設備'],['maint','維護整修'],['opex','管銷'],['bill','帳單']];
+// 報表的支出種類：內建四類（順序固定：設備、維護整修、管銷、帳單），再接使用者新增的大類別（依設定的順序）
+//   kind：內建的 equip／maint／opex／bill；新增的＝大類別的 key。名稱跟著設定（設備購置沒改名時照舊叫「設備」）
+const rptKind = x => isCustomCat(expKey(x)) ? expKey(x) : ({ maint:'maint', opex:'opex', bill:'bill', equipment:'equip' })[x.category] || 'opex';
+function expKinds(){
+  const lb = k => expCatLabel(k);
+  return [['equip', lb('equipment') === '設備購置' ? '設備' : lb('equipment')], ['maint', lb('maint')], ['opex', lb('opex')], ['bill', lb('bill')],
+          ...expCatList().filter(c => !c.builtin).map(c => [c.key, c.label])];
+}
+// 新增的大類別中，比照維護整修（記位置）的那幾個：報表「各位置收支」也列出來
+const locKinds = () => expCatList().filter(c => !c.builtin && c.base === 'maint').map(c => [c.key, c.label]);

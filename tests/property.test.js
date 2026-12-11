@@ -9,6 +9,8 @@
 //      新增／刪除物件、銀行帳戶（新增、改、停用、刪除）、換收款帳戶
 //   8. 第二棟範例資料（addSampleProperty：中正路）：兩棟各頁不混、設定和帳戶各自、加了第二棟第一棟的數字不變；
 //      報表多選物件（合計＝各棟相加、各物件收支、各位置分棟、切換物件回到單棟）；Excel 每月收支是全部合計；重新開啟一樣
+//   9. 設定：維護整修類別（新增、重複擋下、排序、刪除時說明在用的筆數、舊紀錄保留、每棟各自、存檔、重新開啟）
+//  10. 支出大類別（全系統）：改名稱、排序、停用、新增（比照維護整修／管銷）、新增類別的子類別（每棟各自）、表單、支出分頁、報表、Excel、存檔、重新開啟
 const {JSDOM}=require('jsdom'); const serve=require('./serve'), path=require('path'), fs=require('fs');
 let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  ✘ ')+name, extra); if(!cond) ok=false; };
 const PREV=process.argv[2];
@@ -269,6 +271,101 @@ const PREV=process.argv[2];
   const w8=await boot(S, dump(w));
   check('重新開啟：兩棟都在、園後街的數字一樣、中正路的數字一樣', w8.eval("data.properties.length")===2 && (()=>{ const a=w8.eval(`currentPropertyId='${Q1}'; JSON.stringify(reportEntries('accrual').length)`), b=w.eval(`JSON.stringify(reportEntries('accrual').length)`); return a===b; })()
     && w8.eval("JSON.stringify(reportEntries('cash',['P2']).map(e=>e.amount))")===w.eval("JSON.stringify(reportEntries('cash',['P2']).map(e=>e.amount))") && w8.eval("bookBalance('2026-12-10','BA2')")===w.eval("bookBalance('2026-12-10','BA2')"));
+
+  console.log('\n【9】設定：維護整修類別可以新增、刪除、排序（每棟各自）');
+  w=await boot(); w.eval("loadSample(); currentPage='settings'; settingsView='prop'; render()");
+  const mt=()=>w.eval("maintTypesOf().join()");
+  check('預設：維修、清潔、耗材、其他；設定頁有維護整修、帳單、管銷三張類別卡片', mt()==='維修,清潔,耗材,其他' && txt(w,'#view').includes('維護整修類別') && txt(w,'#view').includes('帳單類別') && txt(w,'#view').includes('管銷類別'));
+  w.eval("$('#newMaintType').value='保養'; click('[data-act=\"addMaintType\"]')");
+  check('新增「保養」→ 排最後；新增維護整修的類別選單有它', mt()==='維修,清潔,耗材,其他,保養' && (w.eval("openMaintForm()"), w.eval("[...document.querySelectorAll('#m_type option')].map(o=>o.value).join()"))==='維修,清潔,耗材,其他,保養');
+  w.eval("closeModal(); $('#newMaintType').value='保養'; click('[data-act=\"addMaintType\"]')");
+  check('重複的擋下', mt()==='維修,清潔,耗材,其他,保養' && w.__alerts.some(a=>a.includes('已經有')));
+  w.eval("click('[data-act=\"moveMaintType\"][data-v=\"保養\"][data-dir=\"-1\"]')");
+  check('上移一格', mt()==='維修,清潔,耗材,保養,其他');
+  let conf9=''; w.confirm=m=>{ conf9=m; return true; };
+  const used9=w.eval("expensesOf('maint').filter(x=>x.type==='清潔').length");
+  w.eval("click('[data-act=\"removeMaintType\"][data-v=\"清潔\"]')");
+  check('刪除「清潔」：先說明有幾筆在用；舊紀錄保留原本的類別、編輯時選單還看得到', mt()==='維修,耗材,保養,其他' && (used9 ? conf9.includes(`${used9} 筆維護整修`) : true)
+    && w.eval("expensesOf('maint').filter(x=>x.type==='清潔').length")===used9
+    && (!used9 || (w.eval("openMaintForm(expensesOf('maint').find(x=>x.type==='清潔'))"), w.eval("$('#m_type').value"))==='清潔'));
+  w.eval("closeModal()");
+  check('支出分頁的子類別篩選跟著（設定的順序＋舊紀錄的）', w.eval("expTypesOf('maint').slice(0,4).join()")==='維修,耗材,保養,其他');
+  check('存成資料表：設定那一筆有 maint_types、符合規格', w.eval("dataTables().settings[0].maint_types.join()")==='維修,耗材,保養,其他' && w.eval("validateAll(dataTables()).length")===0);
+  w.eval("addSampleProperty(); setCurrentProperty('P2')");
+  check('第二棟是自己的（預設值），改了不影響第一棟', mt()==='維修,清潔,耗材,其他' && (w.eval("$('#newMaintType') ? 1 : (currentPage='settings', settingsView='prop', render())"), w.eval("$('#newMaintType').value='油漆'; addMaintType(); maintTypesOf().includes('油漆')"))
+    && !w.eval(`settingsOf('${w.eval("data.properties[0].id")}').maintTypes.includes('油漆')`));
+  await w.eval('flushSave()');
+  const w9=await boot(S, dump(w));
+  check('重新開啟：兩棟的維護整修類別都還在', w9.eval("settingsOf('P2').maintTypes.join()")==='維修,清潔,耗材,其他,油漆' && w9.eval(`settingsOf(data.properties[0].id).maintTypes.join()`)==='維修,耗材,保養,其他');
+  check('唯讀時：維護整修類別的按鈕、輸入框算「會改資料」', ['addMaintType','removeMaintType','moveMaintType'].every(a=>w.eval(`WRITE_ACTS.has('${a}')`)) && w.eval("(currentPage='settings', settingsView='prop', render(), document.querySelector('#newMaintType').matches(WRITE_INPUTS))"));
+
+  console.log('\n【10】支出大類別：改名稱、排序、停用、新增（比照維護整修／管銷）、子類別、報表、存檔');
+  w=await boot(); w.eval("loadSample(); expFrom=''; expTo=''; currentPage='settings'; settingsView='system'; render()");
+  const cats=()=>w.eval("expCatList().map(c=>c.label+(c.hidden?'(停)':'')).join()"), tabsE=()=>w.eval("currentPage='expense'; expCat='all'; render(); [...document.querySelectorAll('.exp-cats button')].map(b=>b.textContent.replace(/\\s*\\d+$/,'').trim()).join()");
+  check('預設四類；全系統設定有「支出大類別」，內建的沒有刪除鈕', cats()==='維護整修,管銷,帳單,設備購置' && txt(w,'#view').includes('支出大類別') && !w.document.querySelector('[data-act="removeExpCat"]'));
+  w.eval("chg('[data-expcat=\"bill\"][data-ecf=\"label\"]','固定帳單')");
+  check('帳單改名「固定帳單」→ 支出分頁標籤、報表跟著改', tabsE()==='全部,維護整修,管銷,固定帳單,設備購置' && html(w,'report').includes('固定帳單') && w.eval("EXP_CAT_LABEL.bill")==='固定帳單');
+  w.eval("currentPage='settings'; settingsView='system'; render(); chg('[data-expcat=\"maint\"][data-ecf=\"label\"]','管銷')");
+  check('名稱重複擋下', w.eval("expCatLabel('maint')")==='維護整修' && w.__alerts.some(a=>a.includes('已經有')));
+  w.eval("click('[data-act=\"moveExpCat\"][data-v=\"equipment\"][data-dir=\"-1\"]')");
+  check('設備購置上移 → 標籤順序跟著', tabsE()==='全部,維護整修,管銷,設備購置,固定帳單');
+  w.eval("currentPage='settings'; settingsView='system'; render(); (()=>{ const e=document.querySelector('[data-expcat=\"opex\"][data-ecf=\"active\"]'); e.checked=false; e.dispatchEvent(new Event('change',{bubbles:true})); })()");
+  w.eval("currentPage='expense'; render(); openNewExpense()");
+  check('停用管銷 → 新增支出不能選；有紀錄所以標籤還在', !w.document.querySelector('#modalBox [data-act="newOpex"]') && !!w.document.querySelector('#modalBox [data-act="newMaint"]') && tabsE().includes('管銷'));
+  w.eval("closeModal(); currentPage='settings'; settingsView='system'; render(); (()=>{ const e=document.querySelector('[data-expcat=\"opex\"][data-ecf=\"active\"]'); e.checked=true; e.dispatchEvent(new Event('change',{bubbles:true})); })()");
+  // 新增大類別
+  w.eval("$('#newExpCatName').value='裝潢'; $('#newExpCatBase').value='maint'; click('[data-act=\"addExpCat\"]')");
+  w.eval("$('#newExpCatName').value='貸款'; $('#newExpCatBase').value='opex'; click('[data-act=\"addExpCat\"]')");
+  const KX=w.eval("expCatList().find(c=>c.label==='裝潢').key"), KL=w.eval("expCatList().find(c=>c.label==='貸款').key");
+  check('新增「裝潢」（比照維護整修）、「貸款」（比照管銷）；沒用過的有刪除鈕', cats()==='維護整修,管銷,設備購置,固定帳單,裝潢,貸款' && !!w.document.querySelector(`[data-act="removeExpCat"][data-v="${KX}"]`));
+  w.eval("$('#newExpCatName').value='裝潢'; click('[data-act=\"addExpCat\"]')");
+  check('重複的擋下', cats().split(',').filter(x=>x==='裝潢').length===1);
+  w.eval("settingsView='prop'; render(); (e=>{ e.value='木工'; })(document.getElementById('newCatType_"+KX+"')); click('[data-act=\"addCatType\"][data-cat=\""+KX+"\"]')");
+  check('這棟的設定有「裝潢類別」卡片，新增子類別「木工」', txt(w,'#view').includes('裝潢類別') && w.eval(`catTypesOf('${KX}').join()`)==='其他,木工');
+  w.eval(`click('[data-act="moveCatType"][data-cat="${KX}"][data-v="木工"][data-dir="-1"]')`);
+  check('子類別排序', w.eval(`catTypesOf('${KX}').join()`)==='木工,其他');
+  w.eval("currentPage='expense'; expCat='all'; render(); openNewExpense()");
+  check('新增支出的選項有裝潢、貸款（依設定順序）', w.eval("[...document.querySelectorAll('#modalBox .exp-pick button')].map(b=>b.textContent.trim().slice(0,4)).join('|')").includes('裝潢') && !!w.document.querySelector(`#modalBox [data-act="newExpCat"][data-cat="${KL}"]`));
+  w.eval(`click('#modalBox [data-act="newExpCat"][data-cat="${KX}"]')`);
+  check('裝潢表單：標題「新增裝潢紀錄」、要選位置、類別是裝潢自己的、沒有樣板', txt(w,'#modalBox h3')==='新增裝潢紀錄' && !!w.document.querySelector('#m_location') && w.eval("[...document.querySelectorAll('#m_type option')].map(o=>o.value).join()")==='木工,其他' && !w.document.querySelector('[data-act="saveAsTemplate"]'));
+  w.eval("$('#m_date').value='2026-11-15'; $('#m_location').value=roomIdOf('203'); $('#m_item').value='203 木作櫃'; $('#m_amount').value='20000'; click('[data-act=\"saveMaint\"]')");
+  const xz=JSON.parse(w.eval("JSON.stringify(data.expenses.find(x=>x.item==='203 木作櫃'))"));
+  check('存成：category 比照維護整修、group＝裝潢、記位置和物件', xz.category==='maint' && xz.group===KX && xz.location===w.eval("roomIdOf('203')") && xz.propertyId===w.eval("curPid()") && xz.type==='木工');
+  check('支出分頁：裝潢標籤 1 筆，不算在維護整修', w.eval(`(currentPage='expense', expCat='${KX}', render(), document.querySelectorAll('.exp-table tbody tr').length)`)===1 && w.eval("(expCat='maint', render(), [...document.querySelectorAll('.exp-table tbody tr')].some(r=>r.textContent.includes('木作櫃')))")===false);
+  w.eval(`expCat='${KL}'; render(); click('[data-act="newExpCat"][data-cat="${KL}"]')`);
+  check('貸款表單：比照管銷（不選位置），標題「新增貸款紀錄」', txt(w,'#modalBox h3')==='新增貸款紀錄' && !w.document.querySelector('#modalBox #m_location') && !!w.document.querySelector('#o_item'));
+  w.eval("$('#o_date').value='2026-11-30'; $('#o_item').value='11 月房貸'; $('#o_amount').value='15000'; $('#o_paidNow') && ($('#o_paidNow').checked=true); click('[data-act=\"saveOpex\"]')");
+  const xl=JSON.parse(w.eval("JSON.stringify(data.expenses.find(x=>x.item==='11 月房貸'))"));
+  check('貸款：category opex、group＝貸款', xl.category==='opex' && xl.group===KL);
+  // 報表
+  w.eval("rptFrom=''; rptTo=''; rptBasis='accrual'; currentPage='report'; render()");
+  let rv10=txt(w,'#view');
+  check('報表：收支總表有裝潢、貸款兩行；每月收支多兩欄；各位置收支有裝潢欄（203）', /裝潢木工 \$20,000\$20,000/.test(rv10) && /貸款其他 \$15,000\$15,000/.test(rv10)
+    && w.eval("[...document.querySelectorAll('.month-table thead th')].map(t=>t.textContent).join()").includes('裝潢,貸款')
+    && w.eval("[...document.querySelectorAll('.rpt-grid .person:nth-child(2) thead th')].map(t=>t.textContent).includes('裝潢')"), rv10.slice(rv10.indexOf('支出'), rv10.indexOf('支出')+200));
+  check('報表每一筆：裝潢的 kind 是裝潢自己的（不混進維護整修）', w.eval(`reportEntries('accrual').filter(e=>e.kind==='${KX}').reduce((a,e)=>a+e.amount,0)`)===20000 && !w.eval("reportEntries('accrual').some(e=>e.kind==='maint'&&e.sub==='木工')"));
+  check('現金報表：已付的貸款算在付款日', !xl || w.eval(`reportEntries('cash').filter(e=>e.kind==='${KL}').reduce((a,e)=>a+e.amount,0)`)===(w.eval(`paidOf(data.expenses.find(x=>x.item==='11 月房貸'))`)));
+  check('Excel 每月收支多兩欄', w.eval("monthRows('accrual')[0].length")===5+6+2);
+  check('改名的「固定帳單」在報表、Excel 欄名都跟著', w.eval("expKinds().map(k=>k[1]).join()")==='設備,維護整修,管銷,固定帳單,裝潢,貸款');
+  // 刪除、存檔、重新開啟
+  w.eval("currentPage='settings'; settingsView='system'; render()");
+  check('用過的新增類別沒有刪除鈕', !w.document.querySelector(`[data-act="removeExpCat"][data-v="${KX}"]`));
+  w.eval("$('#newExpCatName').value='暫時'; click('[data-act=\"addExpCat\"]')");
+  const KT=w.eval("expCatList().find(c=>c.label==='暫時').key");
+  w.eval(`click('[data-act="removeExpCat"][data-v="${KT}"]')`);
+  check('沒用過的可以刪', !cats().includes('暫時'));
+  const tb10=JSON.parse(w.eval("JSON.stringify(dataTables())"));
+  check('存成資料表：裝潢那筆有 group_key、符合規格；大類別設定在 legacy_docs 的 settings', tb10.expenses.find(x=>x.item==='203 木作櫃').group_key===KX && w.eval("validateAll(dataTables()).length")===0
+    && tb10.legacy_docs.find(r=>r.id==='settings').value.v.expCats.length===6);
+  await w.eval('flushSave()');
+  const w10=await boot(S, dump(w));
+  check('重新開啟：大類別名稱、順序、子類別、裝潢紀錄都在；報表一樣', w10.eval("expCatList().map(c=>c.label).join()")==='維護整修,管銷,設備購置,固定帳單,裝潢,貸款'
+    && w10.eval(`catTypesOf('${KX}').join()`)==='木工,其他' && w10.eval(`expKey(data.expenses.find(x=>x.item==='203 木作櫃'))`)===KX
+    && w10.eval("rptFrom=''; rptTo=''; JSON.stringify(reportEntries('accrual').map(e=>[e.date,e.kind,e.amount]))")===w.eval("JSON.stringify(reportEntries('accrual').map(e=>[e.date,e.kind,e.amount]))"));
+  w.eval("addSampleProperty(); setCurrentProperty('P2')");
+  check('第二棟：大類別共用（有裝潢、貸款），子類別是自己的（預設只有「其他」）', tabsE().includes('裝潢') && w.eval(`catTypesOf('${KX}').join()`)==='其他');
+  check('唯讀時：大類別、子類別的按鈕和欄位都算「會改資料」', ['addExpCat','moveExpCat','removeExpCat','addCatType','removeCatType','moveCatType','newExpCat'].every(a=>w.eval(`WRITE_ACTS.has('${a}')`))
+    && w.eval("(currentPage='settings', settingsView='system', render(), document.querySelector('[data-expcat]').matches(WRITE_INPUTS) && document.querySelector('#newExpCatName').matches(WRITE_INPUTS))"));
 
   console.log(ok?'\n全部通過':'\n有失敗'); S.close();
   process.exitCode = ok ? 0 : 1;

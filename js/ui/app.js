@@ -106,6 +106,17 @@ const ACTIONS = {
   removeBillType: el => removeBillType(el.dataset.v),
   moveBillType: el => moveBillType(el.dataset.v, Number(el.dataset.dir)),
   addOpexType:  () => addOpexType(),
+  addMaintType: () => addMaintType(),
+  // 支出大類別（全系統設定）、新增大類別的子類別（這棟的設定）
+  addExpCat:    () => addExpCat(),
+  moveExpCat:   el => moveExpCat(el.dataset.v, Number(el.dataset.dir)),
+  removeExpCat: el => removeExpCat(el.dataset.v),
+  addCatType:   el => addCatType(el.dataset.cat),
+  removeCatType:el => removeCatType(el.dataset.cat, el.dataset.v),
+  moveCatType:  el => moveCatType(el.dataset.cat, el.dataset.v, Number(el.dataset.dir)),
+  newExpCat:    el => { closeModal(); openExpCatForm(el.dataset.cat); },
+  removeMaintType: el => removeMaintType(el.dataset.v),
+  moveMaintType: el => moveMaintType(el.dataset.v, Number(el.dataset.dir)),
   removeOpexType: el => removeOpexType(el.dataset.v),
   moveOpexType: el => moveOpexType(el.dataset.v, Number(el.dataset.dir)),
   newOpex:      () => openOpexForm(),
@@ -232,7 +243,8 @@ document.addEventListener('change', e => {
   if(el.id === 'propSel'){ setCurrentProperty(el.value); return; }                    // 上方：切換目前物件（4d-2）
   if(el.dataset.prop){ savePropertyField(el); return; }                               // 設定：這棟的名稱、地址、收款帳戶
   if(el.dataset.roomF){ saveRoomField(el); return; }                                  // 設定：房間
-  if(el.dataset.baf){ saveBankField(el); return; }                                    // 設定：銀行帳戶
+  if(el.dataset.baf){ saveBankField(el); return; }
+  if(el.dataset.expcat){ saveExpCatField(el); return; }                               // 設定：支出大類別                                    // 設定：銀行帳戶
   if(el.id === 'sg_room'){ const r = roomById(el.value); if(r && r.defaultRent != null && $('#sg_rent').value === '') $('#sg_rent').value = r.defaultRent; return; }   // 簽約選房間：帶入標準月租
   if(el.id === 'reconDate'){ reconDate = el.value || today(); render(); return; }
   if(el.id === 'reconBank'){ reconBankInput = el.value; render(); return; }
@@ -275,6 +287,9 @@ document.addEventListener('focusin', e => { if(e.target.classList && e.target.cl
 document.addEventListener('keydown', e => {
   if(e.key === 'Enter' && e.target.id === 'newBillType'){ addBillType(); return; }
   if(e.key === 'Enter' && e.target.id === 'newOpexType'){ addOpexType(); return; }
+  if(e.key === 'Enter' && e.target.id === 'newMaintType' && !blockedInput(e.target)){ addMaintType(); return; }
+  if(e.key === 'Enter' && e.target.id === 'newExpCatName' && !blockedInput(e.target)){ addExpCat(); return; }
+  if(e.key === 'Enter' && e.target.classList && e.target.classList.contains('new-cat-type') && !blockedInput(e.target)){ addCatType(e.target.dataset.cat); return; }
   if(e.key === 'Enter' && e.target.id === 'newRoomCode' && !blockedInput(e.target)){ addRoom(); return; }
   if(e.key === 'Enter' && e.target.id === 'newBankName' && !blockedInput(e.target)){ addBankAccount(); return; }
   if(e.key === 'Enter' && (e.target.id === 'login_email' || e.target.id === 'login_pw')){ doLogin(); return; }

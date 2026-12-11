@@ -150,6 +150,7 @@ const SCHEMA = {
   // ---- 支出 ----
   expenses: { label:'支出', prop:true, cols: {
     category:        { type:'enum', req:true, opts:['maint','opex','bill','equipment'] },
+    group_key:       { type:'text' },              // 使用者新增的大類別（4e 之後；category 是它比照的那一類）
     type:            { type:'text' },
     item:            { type:'text' },
     room_id:         { type:'ref', to:'rooms' },
@@ -178,6 +179,7 @@ const SCHEMA = {
   expense_templates: { label:'支出樣板', prop:true, cols: {
     name:     { type:'text', req:true },
     category: { type:'enum', req:true, opts:['maint','opex','bill','equipment'] },
+    group_key: { type:'text' },                    // 使用者新增的大類別
     type:     { type:'text' },
     item:     { type:'text' },
     room_id:  { type:'ref', to:'rooms' },

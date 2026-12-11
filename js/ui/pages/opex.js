@@ -14,15 +14,19 @@ const opexTypeOptions = cur => [...opexTypesOf(), ...(cur && !opexTypesOf().incl
 function openOpexForm(x){
   const isNew = !x || !x.id;
   x = x || { date: today(), type: opexTypesOf()[0] };
+  const g = x.group && expCatByKey(x.group) ? x.group : '';                   // 新增的大類別（比照管銷）：類別選單用它自己的子類別、沒有樣板
+  const tOpts = cur => g ? [...catTypesOf(g), ...(cur && !catTypesOf(g).includes(cur) ? [cur] : [])].map(tp => `<option ${cur===tp?'selected':''}>${esc(tp)}</option>`).join('') : opexTypeOptions(cur);
+  const lb = esc(expCatLabel(g || 'opex'));
   openModal(`
-    <h3>${isNew ? '新增管銷紀錄' : '編輯管銷紀錄'}</h3>
-    ${isNew && templatesOf('opex').length ? `
+    <h3>${isNew ? `新增${lb}紀錄` : `編輯${lb}紀錄`}</h3>
+    <input type="hidden" id="o_group" value="${esc(g)}">
+    ${isNew && !g && templatesOf('opex').length ? `
       <div class="tpl-pick"><span class="small muted">從樣板帶入：</span>
         <select id="o_template" class="tool-select"><option value="">（選擇樣板）</option>
           ${templatesOf('opex').map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div>` : ''}
     <div class="form" style="margin-top:12px">
       <label>日期<input type="date" id="o_date" value="${esc(x.date || today())}"></label>
-      <label>類別<select id="o_type">${opexTypeOptions(x.type)}</select></label>
+      <label>類別<select id="o_type">${tOpts(x.type)}</select></label>
       <label class="full"><span>項目 <span class="req">*</span></span><input id="o_item" value="${esc(x.item)}" placeholder="例如：591 刊登廣告、12 月管理員薪資"></label>
       <label>金額<input type="number" min="0" id="o_amount" value="${esc(x.amount)}"></label>
       <label class="full">對象／廠商<input id="o_vendor" value="${esc(x.vendor)}" placeholder="例如：591 租屋網、管理員 王先生"></label>
@@ -31,7 +35,7 @@ function openOpexForm(x){
     </div>
     <div class="form-actions">
       ${!isNew ? `<button class="btn danger" data-act="deleteOpex" data-id="${x.id}">刪除</button>` : ''}
-      <button class="btn" style="margin-right:auto" data-act="opexSaveAsTemplate">另存為樣板</button>
+      ${g ? '<span style="margin-right:auto"></span>' : '<button class="btn" style="margin-right:auto" data-act="opexSaveAsTemplate">另存為樣板</button>'}
       <button class="btn" data-act="closeModal">取消</button>
       <button class="btn primary" data-act="saveOpex" data-id="${x.id || ''}">儲存</button>
     </div>`);
@@ -49,7 +53,7 @@ function saveOpex(id){
   if(!expSaveCheck(old, amount, 'o')) return;               // 勾了已付款要有金額；金額不能比已付的少
   const rec = { date:v('date'), type:v('type'), item:v('item'), amount, vendor:v('vendor'), note:$('#o_note').value };
   if(old) Object.assign(old, rec);
-  else { const x = { id:'o'+Date.now(), category:'opex', propertyId: curPid(), ...rec }; data.expenses.push(x); expAfterSave(x, 'o'); }   // 勾了已付款 → 記一筆付款
+  else { const g = ($('#o_group') || {}).value, x = { id:'o'+Date.now(), category:'opex', propertyId: curPid(), ...(g ? { group: g } : {}), ...rec }; data.expenses.push(x); expAfterSave(x, 'o'); }   // 勾了已付款 → 記一筆付款
   save(); closeModal(); render();
 }
 function deleteOpex(id){

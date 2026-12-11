@@ -516,7 +516,7 @@ function openAccount_(id, lid){
     <div class="section">新增收款</div>
     <div class="form pay-form">
       <label>收款日期<input type="date" id="p_date" value="${today()}" max="${today()}"></label>
-      <label>金額<input type="number" min="0" id="p_amount" value="${a.balance > 0 ? a.balance : ''}"></label>
+      <label>金額<input type="number" min="0" id="p_amount" value="" placeholder="${a.balance > 0 ? `實收金額（尚欠 ${money(a.balance)}）` : '實收金額'}"></label>
       <label>方式<select id="p_method">${PAY_METHODS.map(m=>`<option>${m}</option>`).join('')}</select></label>
       <label>備註<input id="p_note" placeholder="例如：轉帳末五碼"></label>
     </div>
@@ -540,7 +540,7 @@ function openAccount_(id, lid){
 
     <div class="form-actions"><button class="btn" data-act="closeModal">關閉</button></div>`, true);
   updateRefundForm();
-  payTouched = false; payInOrder();                    // 預設：依序沖銷（可以再改）
+  payTouched = false; payInOrder();                    // 金額不預填（照實收的填）；填了金額才依序沖銷（可以再改）
 }
 // ---------- 收款沖帳：勾選這筆要沖哪幾筆應收（含押金）；沒勾的錢留著當未沖銷收款 ----------
 let payTouched = false;                                  // 使用者自己勾過、改過金額 → 改收款金額時不再自動依序沖銷

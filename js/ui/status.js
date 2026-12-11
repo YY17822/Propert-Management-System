@@ -12,13 +12,13 @@ const WRITE_ACTS = new Set(('newNote saveNote deleteNote editNote pickNoteColor 
   + 'newEquip editEquip saveEquip scrapEquip doScrap unscrapEquip deleteEquip newMaint editMaint saveMaint deleteMaint '
   + 'saveAsTemplate newTemplate editTemplate saveTemplate deleteTemplate useTemplate '
   + 'newAdj editAdj saveAdj deleteAdj adjPreset saveRecon saveReconSettle reconAdj deleteRecon newBill editBill saveBill deleteBill openExpPay saveExpPay deleteExpPay '
-  + 'addBillType removeBillType moveBillType addOpexType removeOpexType moveOpexType newOpex editOpex saveOpex deleteOpex opexSaveAsTemplate '
+  + 'addBillType removeBillType moveBillType addOpexType removeOpexType moveOpexType addMaintType removeMaintType moveMaintType addExpCat moveExpCat removeExpCat addCatType removeCatType moveCatType newExpCat newOpex editOpex saveOpex deleteOpex opexSaveAsTemplate '
   + 'newOpexTemplate editOpexTemplate saveOpexTemplate deleteOpexTemplate useOpexTemplate resetTemplates insertPh '
   + 'pickTenant putInRoom pickForRoom removeFromRoom doRemoveFromRoom fixMoveOut saveFixMoveOut '
   + 'addRefund deleteRefund addPayment deletePayment addReading deleteReading editReading saveReading openSwap editSwap saveSwap loadSample '
   + 'openPropertyForm saveProperty deleteProperty addRoom moveRoom deleteRoom addBankAccount deleteBankAccount').split(' '));
 // 會改動資料的輸入欄位
-const WRITE_INPUTS = '[data-chg],[data-set],[data-bank],[data-acct],[data-prop],[data-room-f],[data-baf],#newRoomCode,#newBankName,#miscInput,#miscCompress,#newBillType,#newOpexType,[id^="mv_"],[id^="md_"],#p_amount,#p_date,#p_note,.p_chk,.p_use,#ep_amount,.ep_chk,.ep_use';
+const WRITE_INPUTS = '[data-chg],[data-set],[data-bank],[data-acct],[data-prop],[data-room-f],[data-baf],#newRoomCode,#newBankName,#miscInput,#miscCompress,#newBillType,#newOpexType,#newMaintType,[data-expcat],#newExpCatName,#newExpCatBase,.new-cat-type,[id^="mv_"],[id^="md_"],#p_amount,#p_date,#p_note,.p_chk,.p_use,#ep_amount,.ep_chk,.ep_use';
 
 const writeBlocked = () => !canWrite() || !!StoreState.conflict;
 const brokenLabels = () => StoreState.broken.map(b => b.label).join('、');

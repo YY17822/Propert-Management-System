@@ -1,15 +1,16 @@
 /* =========================================================
    維護整修：表單、常用樣板（第 4 階段起列表在「支出」分頁，js/ui/pages/expense.js）
    ========================================================= */
-const MAINT_TYPES = ['維修','清潔','耗材','其他'];
+// 類別在「設定」分頁可以新增、刪除、排序（maintTypesOf）；原本的類別維持固定顏色，新增的依順序配色
 
 // 類別標籤顏色
 const TYPE_COLORS = { '維修':['#b2452e','#f8e0d9'], '清潔':['#2b6a99','#dcebf6'], '耗材':['#3b7a37','#e0f0dc'], '其他':['#6e6458','#ebe5dc'],
                       '保養':['#7d4fa8','#eee2f6'], '整修':['#a66d12','#f8ebcf'] };
-const typeChip = tp => { const [fg,bg] = TYPE_COLORS[tp] || TYPE_COLORS['其他'];
+const typeChip = tp => { const idx = maintTypesOf().filter(t => !TYPE_COLORS[t]).indexOf(tp);
+  const [fg,bg] = TYPE_COLORS[tp] || (idx < 0 ? TYPE_COLORS['其他'] : OPEX_PALETTE[idx % OPEX_PALETTE.length]);
   return `<span class="type-chip" style="color:${fg};background:${bg}">${esc(tp)}</span>`; };
-const typeOptions = cur => [...MAINT_TYPES, ...(cur && !MAINT_TYPES.includes(cur) ? [cur] : [])]
-  .map(tp => `<option ${cur===tp?'selected':''}>${tp}</option>`).join('');
+const typeOptions = cur => [...maintTypesOf(), ...(cur && !maintTypesOf().includes(cur) ? [cur] : [])]
+  .map(tp => `<option ${cur===tp?'selected':''}>${esc(tp)}</option>`).join('');
 function equipOptions(loc, selected){
   const list = data.equipment.filter(e => e.location === loc);
   return `<option value="">（不指定）</option>` + list.map(e =>
@@ -18,17 +19,20 @@ function equipOptions(loc, selected){
 // 新增／編輯紀錄（m.fromTemplate：從樣板帶入時的預設值）
 function openMaintForm(m){
   const isNew = !m || !m.id;
-  m = m || { location: expLoc !== 'all' && locationList().includes(expLoc) ? expLoc : locationList()[0], date: today(), type:'維修' };   // 支出分頁篩了位置就預設那裡
+  m = m || { location: expLoc !== 'all' && locationList().includes(expLoc) ? expLoc : locationList()[0], date: today(), type: maintTypesOf()[0] };   // 支出分頁篩了位置就預設那裡
+  const g = m.group && expCatByKey(m.group) ? m.group : '';                   // 新增的大類別（比照維護整修）：類別選單用它自己的子類別、沒有樣板
+  const tOpts = cur => g ? [...catTypesOf(g), ...(cur && !catTypesOf(g).includes(cur) ? [cur] : [])].map(tp => `<option ${cur===tp?'selected':''}>${esc(tp)}</option>`).join('') : typeOptions(cur);
   openModal(`
-    <h3>${isNew ? '新增維護整修紀錄' : '編輯紀錄'}</h3>
-    ${isNew && templatesOf('maint').length ? `
+    <h3>${isNew ? `新增${esc(expCatLabel(g || 'maint'))}紀錄` : '編輯紀錄'}</h3>
+    <input type="hidden" id="m_group" value="${esc(g)}">
+    ${isNew && !g && templatesOf('maint').length ? `
       <div class="tpl-pick"><span class="small muted">從樣板帶入：</span>
         <select id="m_template" class="tool-select"><option value="">（選擇樣板）</option>
           ${templatesOf('maint').map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div>` : ''}
     <div class="form" style="margin-top:12px">
       <label>日期<input type="date" id="m_date" value="${esc(m.date || today())}"></label>
       <label>位置<select id="m_location">${locationList().map(l => `<option value="${esc(l)}" ${m.location===l?'selected':''}>${esc(roomCode(l))}</option>`).join('')}</select></label>
-      <label>類別<select id="m_type">${typeOptions(m.type)}</select></label>
+      <label>類別<select id="m_type">${tOpts(m.type)}</select></label>
       <label>相關設備（選填）<select id="m_equip">${equipOptions(m.location, m.equipmentId)}</select></label>
       <label class="full"><span>項目 <span class="req">*</span></span><input id="m_item" value="${esc(m.item)}" placeholder="例如：冷氣清洗、補冷媒"></label>
       <label>金額<input type="number" min="0" id="m_amount" value="${esc(m.amount)}"></label>
@@ -38,7 +42,7 @@ function openMaintForm(m){
     </div>
     <div class="form-actions">
       ${!isNew ? `<button class="btn danger" data-act="deleteMaint" data-id="${m.id}">刪除</button>` : ''}
-      <button class="btn" style="margin-right:auto" data-act="saveAsTemplate">另存為樣板</button>
+      ${g ? '<span style="margin-right:auto"></span>' : '<button class="btn" style="margin-right:auto" data-act="saveAsTemplate">另存為樣板</button>'}
       <button class="btn" data-act="closeModal">取消</button>
       <button class="btn primary" data-act="saveMaint" data-id="${m.id || ''}">儲存</button>
     </div>`);
@@ -59,7 +63,7 @@ function saveMaint(id){
   const rec = { date:v('date'), location:v('location'), type:v('type'), equipmentId:v('equip'), item:v('item'),
                 amount, vendor:v('vendor'), note:$('#m_note').value };
   if(old) Object.assign(old, rec);
-  else { const x = { id:'m'+Date.now(), category:'maint', propertyId: curPid(), ...rec }; data.expenses.push(x); expAfterSave(x, 'm'); }   // 勾了已付款 → 記一筆付款
+  else { const g = ($('#m_group') || {}).value, x = { id:'m'+Date.now(), category:'maint', propertyId: curPid(), ...(g ? { group: g } : {}), ...rec }; data.expenses.push(x); expAfterSave(x, 'm'); }   // 勾了已付款 → 記一筆付款
   save(); closeModal(); render();
 }
 function deleteMaint(id){
@@ -131,4 +135,25 @@ function saveAsTemplate(){
     item, amount: $('#m_amount').value === '' ? '' : Number($('#m_amount').value), vendor:$('#m_vendor').value.trim(),
     note:$('#m_note').value, equipmentId:$('#m_equip').value });
   save(); render(); alert(`已存成樣板「${name.trim()}」`);
+}
+
+// 設定分頁：維護整修類別（新增、刪除、排序；刪掉的類別，舊紀錄和樣板保留原本的名稱）
+function addMaintType(){
+  const name = $('#newMaintType').value.trim();
+  if(!name){ alert('請輸入類別名稱'); return; }
+  const types = maintTypesOf();
+  if(types.includes(name)){ alert('已經有這個類別了'); return; }
+  propSettings().maintTypes = [...types, name]; save(); render();
+}
+function removeMaintType(name){
+  const used = expensesOf('maint').filter(x => x.type === name).length, tpl = templatesOf('maint').filter(x => x.type === name).length;
+  if(maintTypesOf().length <= 1){ alert('至少要保留一個類別'); return; }
+  const usedText = [used ? `${used} 筆維護整修` : '', tpl ? `${tpl} 個樣板` : ''].filter(Boolean).join('、');
+  if(!confirm(usedText ? `「${name}」已經有 ${usedText}在用。刪除類別後，這些紀錄會保留原本的類別名稱，只是新增時不能再選它。確定刪除？` : `確定刪除類別「${name}」？`)) return;
+  propSettings().maintTypes = maintTypesOf().filter(t => t !== name); save(); render();
+}
+function moveMaintType(name, dir){
+  const t = [...maintTypesOf()], i = t.indexOf(name), j = i + dir;
+  if(j < 0 || j >= t.length) return;
+  [t[i], t[j]] = [t[j], t[i]]; propSettings().maintTypes = t; save(); render();
 }

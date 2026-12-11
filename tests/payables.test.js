@@ -60,15 +60,18 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   const oNew=w.eval("data.expenses.find(m=>m.item==='12 月管理費').id");
   check('未付 3,000，列表有「付款」按鈕', E(w,oNew)==='{"paid":0,"left":3000}' && !!w.document.querySelector(`[data-act="openExpPay"][data-id="${oNew}"]`));
   w.eval(`click('[data-act="openExpPay"][data-id="${oNew}"]')`);
-  check('付款視窗：金額預設未付的 3,000，這筆已勾', w.eval("$('#ep_amount').value")==='3000' && w.eval(`document.querySelector('.ep_chk[data-exp="${oNew}"]').checked`));
-  w.eval(`chg('#ep_amount','1000'); click('[data-act="saveExpPay"]')`);
+  check('付款視窗：金額空白、都不勾（照實付的填），提示未付 3,000', w.eval("$('#ep_amount').value")==='' && !w.eval(`document.querySelector('.ep_chk[data-exp="${oNew}"]').checked`)
+    && w.document.querySelector('#ep_amount').placeholder.includes('$3,000'));
+  w.eval(`chg('#ep_amount','1000')`);
+  check('填了金額 → 從這筆開始依序勾', w.eval(`document.querySelector('.ep_chk[data-exp="${oNew}"]').checked`) && w.eval(`document.querySelector('.ep_use[data-exp="${oNew}"]').value`)==='1000');
+  w.eval(`click('[data-act="saveExpPay"]')`);
   check('先付 1,000 → 已付 1,000、未付 2,000', E(w,oNew)==='{"paid":1000,"left":2000}', E(w,oNew));
-  w.eval(`click('[data-act="openExpPay"][data-id="${oNew}"]'); click('[data-act="saveExpPay"]')`);
+  w.eval(`click('[data-act="openExpPay"][data-id="${oNew}"]'); chg('#ep_amount','2000'); click('[data-act="saveExpPay"]')`);
   check('再付剩下的 2,000 → 付清，兩筆付款', E(w,oNew)==='{"paid":3000,"left":0}' && w.eval(`expPaymentsOf(data.expenses.find(m=>m.id==='${oNew}')).length`)===2);
 
   console.log('\n【4】一筆付款沖兩筆帳單');
   w.eval("currentPage='expense'; expCat='bill'; render(); data.expenses.push({id:'bA',category:'bill',type:'電費',location:'全棟',from:'2026-10-01',to:'2026-10-31',date:'2026-11-20',usage:'',amount:1200,vendor:'台電',note:''},{id:'bB',category:'bill',type:'水費',location:'全棟',from:'2026-10-01',to:'2026-11-30',date:'2026-12-05',usage:'',amount:800,vendor:'自來水',note:''}); save(); render()");
-  w.eval("click('[data-act=\"openExpPay\"][data-id=\"bA\"]'); chg('.ep_chk[data-exp=\"bB\"]',true); chg('#ep_amount','2000'); $('#ep_date').value='2026-12-09'; click('[data-act=\"saveExpPay\"]')");
+  w.eval("click('[data-act=\"openExpPay\"][data-id=\"bA\"]'); chg('#ep_amount','2000'); document.querySelectorAll('.ep_use').forEach(u=>{ if(u.value){ u.value=''; u.dispatchEvent(new Event('change',{bubbles:true})); } }); chg('.ep_use[data-exp=\"bA\"]','1200'); chg('.ep_use[data-exp=\"bB\"]','800'); $('#ep_date').value='2026-12-09'; click('[data-act=\"saveExpPay\"]')");
   check('兩筆帳單都付清', E(w,'bA')==='{"paid":1200,"left":0}' && E(w,'bB')==='{"paid":800,"left":0}', E(w,'bA')+E(w,'bB'));
   const pAB=w.eval("data.expenseAllocations.find(a=>a.expenseId==='bA').paymentId");
   check('只有一筆付款 2,000，沖了兩筆', w.eval(`data.expensePayments.find(p=>p.id==='${pAB}').amount`)===2000 && w.eval(`data.expenseAllocations.filter(a=>a.paymentId==='${pAB}').length`)===2);
@@ -92,7 +95,7 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   check('現金報表：未沖銷的 300 算在管銷「未沖銷付款」', w.eval("reportEntries('cash').filter(e=>e.sub==='未沖銷付款').reduce((a,e)=>a+e.amount,0)")===300);
 
   console.log('\n【6】刪除支出');
-  w.eval("closeModal(); currentPage='expense'; expCat='bill'; render(); click('[data-act=\"openExpPay\"][data-id=\"bB\"]'); click('[data-act=\"saveExpPay\"]')");
+  w.eval("closeModal(); currentPage='expense'; expCat='bill'; render(); click('[data-act=\"openExpPay\"][data-id=\"bB\"]'); chg('#ep_amount','800'); click('[data-act=\"saveExpPay\"]')");   // 4e 之後：付款金額不預填
   const pB=w.eval("data.expenseAllocations.find(a=>a.expenseId==='bB').paymentId");
   let conf=''; w.confirm=m=>{ conf=m; return true; };
   w.eval("deleteBill('bB')");

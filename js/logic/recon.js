@@ -43,7 +43,7 @@ function bankFlows(aid){
   [...eps.filter(isEquipPay), ...eps.filter(p => !isEquipPay(p))].forEach(p => {
     if(acctOf(p) !== aid) return;
     const ms = rowsWhere('expenseAllocations', 'paymentId', p.id).map(a => (data.expenses || []).find(m => m.id === a.expenseId)).filter(Boolean);
-    const cats = [...new Set(ms.map(m => m.category))];
+    const cats = [...new Set(ms.map(m => expKey(m)))];   // 大類別（新增的大類別用自己的名稱）
     const src = cats.length === 1 ? (cats[0] === 'equipment' ? '設備' : EXP_CAT_LABEL[cats[0]]) : cats.length ? '支出' : '支出（未沖銷）';
     out.push({ id:p.id, date:p.date, src, desc: (ms[0] ? expDesc(ms[0]) : (p.vendor || '')) + (ms.length > 1 ? ` 等 ${ms.length} 筆` : '') + (p.note ? '・' + p.note : ''), amt: -p.amount });
   });

@@ -285,3 +285,12 @@ node tests/property.test.js [上一版的資料夾]      # 例如 git archive HE
 - 沒有改既有測試：只有一棟時報表畫面和以前逐字相同（equivalence、storage 照樣比整頁）
 - reportEntries(看法, 物件陣列)：每一筆多了 pid；沒給物件＝目前這棟（既有測試的呼叫方式不變）
 - 匯出 Excel 的每月收支改成全部物件合計（只有一棟時跟以前一樣）
+
+## 4e 之後的調整（收款、付款金額不預填；維護整修類別可以設定）
+- 收款視窗的金額空白（提示「尚欠 $X」）、都不勾；填了金額才依序沖銷。付款視窗也一樣（提示「未付 $X」，這筆也不預先勾）
+  - lease.test.js【46】：先檢查空白、不勾，再填 8,175 檢查依序勾
+  - payables.test.js【3】【4】【6】：付款前先填金額（以前直接按「記錄付款」會付預填的未付金額）
+- 維護整修類別存在這棟的設定（maintTypes，資料表 settings.maint_types），設定頁跟帳單、管銷一樣可以新增、刪除、排序：property.test【9】
+- 支出大類別（property.test【10】）：全系統設定可以改名稱、排序、停用；新增大類別（比照維護整修或管銷，支出記 category＝比照的那類＋group＝大類別，
+  資料表 expenses／expense_templates.group_key）；新增大類別的子類別存在這棟的設定（catTypes）；報表、Excel 多一種支出（kind＝大類別的 key）
+  - 只有內建四類、沒改名時，報表、支出分頁的畫面和以前逐字相同（equivalence、storage 不用改）

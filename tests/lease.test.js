@@ -736,7 +736,10 @@ const ALL=[];
   console.log('\n【46】收款勾選要沖哪幾筆、重新沖帳、催繳扣掉未沖銷收款、提醒時間');
   w=await fresh(); w.confirm=()=>true; w.eval("openAccount('s1')");
   const chks=()=>[...w.document.querySelectorAll('.pay-alloc .p_chk')];
-  check('收款視窗列出還沒收齊的應收（含押金），預設照金額（尚欠）從最舊的依序勾好', chks().length>0 && chks()[0].checked && txt(w,'#p_allocSum').includes('沖帳合計 $8,175'), txt(w,'#p_allocSum'));
+  check('收款視窗列出還沒收齊的應收（含押金）；金額空白、都不勾（照實收的填），提示尚欠', chks().length>0 && !chks().some(c=>c.checked) && w.eval("$('#p_amount').value")===''
+    && w.document.querySelector('#p_amount').placeholder.includes('$8,175'), w.document.querySelector('#p_amount').placeholder);
+  w.eval("(e=>{ e.value='8175'; e.dispatchEvent(new Event('change',{bubbles:true})); })(document.querySelector('#p_amount'))");
+  check('填了金額 → 從最舊的依序勾好', chks()[0].checked && txt(w,'#p_allocSum').includes('沖帳合計 $8,175'), txt(w,'#p_allocSum'));
   w.eval("document.querySelectorAll('.pay-alloc .p_chk').forEach(c=>{ if(c.checked){ c.checked=false; c.dispatchEvent(new Event('change',{bubbles:true})); } }); $('#p_amount').value='3000'; click('[data-act=\"addPayment\"]')");
   const pid46=w.eval("data.payments[data.payments.length-1].id");
   check('都不勾 → 3,000 全部留著當未沖銷收款（尚欠照樣少 3,000）', w.eval(`creditOf(${T})`)===3000 && w.eval(`data.allocations.filter(a=>a.paymentId==='${pid46}').length`)===0 && bal(w)===5175, bal(w));
