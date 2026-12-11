@@ -59,7 +59,7 @@ function saveMaint(id){
   const rec = { date:v('date'), location:v('location'), type:v('type'), equipmentId:v('equip'), item:v('item'),
                 amount, vendor:v('vendor'), note:$('#m_note').value };
   if(old) Object.assign(old, rec);
-  else { const x = { id:'m'+Date.now(), category:'maint', ...rec }; data.expenses.push(x); expAfterSave(x, 'm'); }   // 勾了已付款 → 記一筆付款
+  else { const x = { id:'m'+Date.now(), category:'maint', propertyId: curPid(), ...rec }; data.expenses.push(x); expAfterSave(x, 'm'); }   // 勾了已付款 → 記一筆付款
   save(); closeModal(); render();
 }
 function deleteMaint(id){
@@ -112,7 +112,7 @@ function saveTemplate(id){
   const rec = { name:v('name'), location:v('location'), type:v('type'), item:v('item'),
                 amount: v('amount') === '' ? '' : Number(v('amount')), vendor:v('vendor'), note:$('#t_note').value };
   if(id) Object.assign(data.expenseTemplates.find(t => t.id === id), rec);
-  else data.expenseTemplates.push({ id:'t'+Date.now(), category:'maint', ...rec });
+  else data.expenseTemplates.push({ id:'t'+Date.now(), category:'maint', propertyId: curPid(), ...rec });
   save(); render(); openTemplates();
 }
 function deleteTemplate(id){
@@ -127,7 +127,7 @@ function saveAsTemplate(){
   if(!item){ alert('請先填寫項目'); return; }
   const name = prompt('樣板名稱：', `${$('#m_location').value} ${item}`);
   if(!name) return;
-  data.expenseTemplates.push({ id:'t'+Date.now(), category:'maint', name:name.trim(), location:$('#m_location').value, type:$('#m_type').value,
+  data.expenseTemplates.push({ id:'t'+Date.now(), category:'maint', propertyId: curPid(), name:name.trim(), location:$('#m_location').value, type:$('#m_type').value,
     item, amount: $('#m_amount').value === '' ? '' : Number($('#m_amount').value), vendor:$('#m_vendor').value.trim(),
     note:$('#m_note').value, equipmentId:$('#m_equip').value });
   save(); render(); alert(`已存成樣板「${name.trim()}」`);

@@ -3,7 +3,7 @@
    ========================================================= */
 // 算出某位房客目前的提醒：{ upcoming:{items,total,due}, overdue:{items,total,days} }
 function remindersOf(t, acc){
-  const st = settingsOf(), now = today(), limit = addDays(now, Number(st.remindDaysBefore)||0);
+  const st = settingsOf(tenantPid(t)), now = today(), limit = addDays(now, Number(st.remindDaysBefore)||0);
   const open = acc.items.filter(i => i.covered < i.amount);
   const res = {};
   const upItems = open.filter(i => i.due >= now && i.due <= limit);
@@ -59,7 +59,7 @@ function migrateMsgRead(d){
 }
 // 把樣板套上資料
 function buildMessage(t, kind, r){
-  const st = settingsOf();
+  const st = settingsOf(tenantPid(t));   // 房客那一棟的訊息範本、收款帳戶
   const detail = r.items.map(i => {
     const left = i.amount - i.covered;
     const what = i.reading ? `${i.type} ${md(i.reading.fromDate)}～${md(i.reading.date)} ${i.reading.usage} 度`
@@ -67,7 +67,7 @@ function buildMessage(t, kind, r){
                : `${i.type} ${i.desc.split('（')[0].replace(/ /g,'').replace(/\d{4}-(\d{2})-(\d{2})/g,'$1/$2')}`;
     return `・${kind === 'overdue' ? md(i.due) + ' ' : ''}${what}：${money(left)}${i.covered > 0 ? `（已收 ${money(i.covered)}）` : ''}`;
   }).join('\n');
-  const ba = receivingAccount(), acct = [ba.bankName, ba.accountNo].filter(Boolean).join(' ') + (ba.holder ? `（戶名：${ba.holder}）` : '');
+  const ba = receivingAccount(tenantPid(t)), acct = [ba.bankName, ba.accountNo].filter(Boolean).join(' ') + (ba.holder ? `（戶名：${ba.holder}）` : '');
   const detail2 = detail + (r.credit > 0 ? `\n・已收到的 ${money(r.credit)}（已扣除）` : '');
   const map = {
     '{姓名}': t.name, '{房號}': (r => isGarage(r) ? roomCode(r) : r ? roomCode(r) + ' 房' : '您的租約')(lastRoomOf(t)),
@@ -80,5 +80,5 @@ function buildMessage(t, kind, r){
 }
 // 所有房客中有未讀提醒的人數（顯示在「帳款」分頁標籤）
 function unreadCount(){
-  return data.tenants.filter(t => !t.archived && (t.roomId || staysOf(t.id).length || leasesOf(t.id).length)).filter(t => unreadOf(t, remindersOf(t, accountOf(t))).length).length;
+  return tenantsHere().filter(t => !t.archived && (t.roomId || staysOf(t.id).length || leasesOf(t.id).length)).filter(t => unreadOf(t, remindersOf(t, accountOf(t))).length).length;
 }

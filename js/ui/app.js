@@ -121,7 +121,7 @@ const ACTIONS = {
   msgKind:      el => openMessage(el.dataset.id, el.dataset.v),
   copyMsg:      () => copyMsg(),
   insertPh:     el => insertPlaceholder(el.dataset.v),
-  resetTemplates: () => { if(!confirm('把兩段訊息恢復成預設內容？')) return; data.settings.tplUpcoming = DEFAULT_SETTINGS.tplUpcoming; data.settings.tplOverdue = DEFAULT_SETTINGS.tplOverdue; save(); render(); },
+  resetTemplates: () => { if(!confirm('把兩段訊息恢復成預設內容？')) return; const s = propSettings(); s.tplUpcoming = DEFAULT_SETTINGS.tplUpcoming; s.tplOverdue = DEFAULT_SETTINGS.tplOverdue; save(); render(); },
   useOpexTemplate:    el => { openOpexForm(); $('#o_template').value = el.dataset.id; applyOpexTemplate(el.dataset.id); },
   openExpPay:   el => openExpPay(el.dataset.id),
   saveExpPay:   el => saveExpPay(el.dataset.id),

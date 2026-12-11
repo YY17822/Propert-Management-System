@@ -63,10 +63,10 @@ const issueText = i => `${i.kind === 'elec' ? '⚡ 電表' : '💧 水表'} ${ro
 const tenantMeterIssues = t => stayList(t).flatMap(s => stayMeterIssues(t, s));
 // 兩種表的設定：清單、資料存放位置、圖示、用量名稱
 const METER_KINDS = {
-  elec:  { title:'電表', page:'電表', store:'meters',      get list(){ return [...roomList(), '公共用電']; }, icon:'⚡', usageName:'用電',
-           label: id => isGarage(id) ? '🚗 ' + roomCode(id) : id==='公共用電' ? '💡 公共用電' : '⚡ ' + roomCode(id) },   // id＝房間編號（公共用電、公共用水不是房間）
-  water: { title:'水表', page:'水表', store:'waterMeters', get list(){ return [...roomList(), '公共用水']; }, icon:'💧', usageName:'用水',
-           label: id => isGarage(id) ? '🚗 ' + roomCode(id) : id==='公共用水' ? '🚰 公共用水' : '💧 ' + roomCode(id) }
+  elec:  { title:'電表', page:'電表', store:'meters',      get list(){ return [...roomList(), publicMeterKey('elec')]; }, icon:'⚡', usageName:'用電',
+           label: id => isGarage(id) ? '🚗 ' + roomCode(id) : isPublicMeter(id) ? '💡 公共用電' : '⚡ ' + roomCode(id) },   // id＝房間編號（公共用電、公共用水不是房間）
+  water: { title:'水表', page:'水表', store:'waterMeters', get list(){ return [...roomList(), publicMeterKey('water')]; }, icon:'💧', usageName:'用水',
+           label: id => isGarage(id) ? '🚗 ' + roomCode(id) : isPublicMeter(id) ? '🚰 公共用水' : '💧 ' + roomCode(id) }
 };
 // 改表的初始度數或初始日期前，試算會改到哪些房客的水電費（含已歸檔的）
 //   change() 直接改表，試算完會還原；回傳 { lines:[...], archived:有沒有歸檔房客 }

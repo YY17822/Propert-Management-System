@@ -69,7 +69,9 @@ check('存成資料表：表的編號不重複、符合規格', new Set(rt.meter
 check('讀回來：兩顆 101 電表各自的抄表都在', rt.m101 === run(`data.meters['room:101'].readings.length`) && rt.mb101 === 2 && rt.mbInit === 100);
 check('讀回來：合約、入住、支出位置還是第二棟的 101', rt.lease === 'room:b101' && rt.stay === 'room:b101' && rt.x === 'room:b101');
 check('再存一次完全一樣', rt.same);
-check('報表各位置：兩間 101 分開算', run(`(() => { const e = reportEntries('accrual'); return e.some(x => x.room === 'room:b101' && x.kind === 'maint' && x.amount === 800) && !e.some(x => x.room === 'room:101' && x.amount === 800 && x.kind === 'maint' && x.sub === '水龍頭'); })()`));
+// 4d 起報表只算目前這棟：第一棟看不到第二棟 101 的維修；切到第二棟才看得到，而且看不到第一棟的 101
+check('報表各位置：兩間 101 分開算（4d 起各棟分開）', run(`(() => { const has = () => reportEntries('accrual').some(x => x.room === 'room:b101' && x.kind === 'maint' && x.amount === 800);
+  const a = !has(); currentPropertyId = 'prop:b'; const b = has() && !reportEntries('accrual').some(x => x.room === 'room:101'); currentPropertyId = null; return a && b; })()`));
 
 console.log(ok ? '\n全部通過' : '\n有失敗');
 process.exit(ok ? 0 : 1);

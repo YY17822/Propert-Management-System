@@ -438,7 +438,7 @@ const ALL=[];
   w.eval("openAccount('s1','L_s1')");
   check('當天就可以退押金', !w.document.querySelector('#r_kind option[value="deposit"]').disabled);
 
-  w=await fresh(); w.eval(`${L1s}.endDate='2026-10-31'; data.settings.remindDaysBefore=30; save()`);
+  w=await fresh(); w.eval(`${L1s}.endDate='2026-10-31'; propSettings().remindDaysBefore=30; save()`);
   const up=w.eval(`(r=>r.upcoming?r.upcoming.items.map(i=>i.type+' '+i.due).join():'')(remindersOf(${T}, accountOf(${T})))`);
   check('續住中：下一期 2027-01-01 列成還沒到期，「即將到期」提醒出現', up.includes('房租 2027-01-01'), up);
   moveOut(w,'2026-12-06');
@@ -603,7 +603,7 @@ const ALL=[];
   w=await fresh();
   check('範例資料：類別有「貸款利息」，在「其他」前面', w.eval("billTypesOf().join()")==='電費,水費,網路費,貸款利息,其他');
   check('新的資料（沒存過類別）：預設有「貸款利息」', w.eval("DEFAULT_SETTINGS.billTypes.join()")==='電費,水費,貸款利息,其他');
-  const st38={}; w.eval("data.settings.billTypes=['電費','水費','其他']; delete data.settings.billTypesLoan; save()"); await w.eval('flushSave()');
+  const st38={}; w.eval("propSettings().billTypes=['電費','水費','其他']; delete propSettings().billTypesLoan; save()"); await w.eval('flushSave()');
   for(let i=0;i<w.localStorage.length;i++){ const k=w.localStorage.key(i); st38[k]=w.localStorage.getItem(k); }
   let w2=await boot(S, st38);
   check('已經存過類別清單的 → 開啟時補上「貸款利息」', w2.eval("billTypesOf().join()")==='電費,水費,貸款利息,其他', w2.eval("billTypesOf().join()"));
@@ -784,4 +784,5 @@ const ALL=[];
     console.log('存出 '+n+' 份情境資料到 '+dir);
   }
   console.log(ok?'\n全部通過':'\n有失敗'); S.close();
+  process.exitCode = ok ? 0 : 1;
 })();

@@ -80,8 +80,8 @@ function rateDisplay(l, kind){
     + (next ? `<div class="small" style="color:#b26a00">${esc(next.from)} 起改為${unit}${money(next.rate)}</div>` : '');
 }
 function renderTenant(){
-  const current = data.tenants.filter(t => !t.archived);
-  const history = data.tenants.filter(t => t.archived).sort((a,b) => (b.archivedAt||'').localeCompare(a.archivedAt||''));
+  const current = tenantsHere().filter(t => !t.archived);                         // 只看目前這棟（4d）
+  const history = tenantsHere().filter(t => t.archived).sort((a,b) => (b.archivedAt||'').localeCompare(a.archivedAt||''));
 
   // 歷史房客畫面
   if(tenantView === 'history'){
@@ -196,7 +196,7 @@ function saveTenant(id){
     apply();
   }else{
     const tid = 't' + Date.now();
-    data.tenants.push({ id: tid, ...record });
+    data.tenants.push({ id: tid, propertyId: curPid(), ...record });   // 房客屬於目前這棟（4d）
     save(); render();
     openSignLease(tid);          // 新增房客後，接著簽約
     return;

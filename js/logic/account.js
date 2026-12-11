@@ -220,7 +220,7 @@ function leaseMoney(l, acc){
   return { total, covered, owe: total - covered, oweDue, dep };
 }
 // 合約已結束、還沒完成的（帳款分頁「合約已結束、待完成」列這些；換房時舊合約也在這裡）
-const endedLeases = () => (data.leases || []).filter(l => !l.completedAt && leaseEnded(l))
+const endedLeases = () => leasesHere().filter(l => !l.completedAt && leaseEnded(l))
   .filter(l => { const t = tenantOfLease(l); return t && !t.archived; });
 // 同一位房客在這份合約之後簽的合約（換房後的新合約）
 const laterLeaseOf = l => leasesOf(l.tenantId).find(x => x.id !== l.id && (x.startDate || '') > (l.startDate || '')) || null;
@@ -241,4 +241,4 @@ function settleStatus(t){
   return { ok: !reasons.length, reasons, net, acc: a };
 }
 // 已過起租日、還沒放進房間的房客
-const overdueNotYet = () => data.tenants.filter(t => tenantState(t) === 'notYet' && L(t).startDate && L(t).startDate <= today());
+const overdueNotYet = () => tenantsHere().filter(t => tenantState(t) === 'notYet' && L(t).startDate && L(t).startDate <= today());

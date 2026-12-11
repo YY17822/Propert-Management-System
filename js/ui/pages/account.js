@@ -13,7 +13,7 @@ function renderAccount(){
   const M = accountMonth, monthStart = M + '-01', now = today();
   // 住在房間的，加上合約中但暫時沒住的（房租照合約算）
   const roomOf = t => t.roomId || L(t).roomId || '';
-  const list = data.tenants.filter(t => !t.archived && (t.roomId || tenantState(t) === 'away'))
+  const list = tenantsHere().filter(t => !t.archived && (t.roomId || tenantState(t) === 'away'))
                  .sort((a,b) => roomList().indexOf(roomOf(a)) - roomList().indexOf(roomOf(b)));
   let sumDue = 0, sumCovered = 0, sumOwe = 0;
 
@@ -86,7 +86,7 @@ function renderAccount(){
     ${notYetSection()}`;
 }
 function leaseBanner(){
-  const list = data.tenants.filter(t => !t.archived).map(t => ({ t, a: leaseAlert(currentLease(t)) })).filter(x => x.a)
+  const list = tenantsHere().filter(t => !t.archived).map(t => ({ t, a: leaseAlert(currentLease(t)) })).filter(x => x.a)
     .sort((x,y) => L(x.t).endDate.localeCompare(L(y.t).endDate));
   if(!list.length) return '';
   const exp = list.filter(x => x.a.level === 'expired');
@@ -110,7 +110,7 @@ function notYetBanner(withButton = true){
 function movedOutSection(){
   const now = today();
   const leases = endedLeases().sort((a,b) => roomList().indexOf(a.roomId) - roomList().indexOf(b.roomId) || (a.startDate || '').localeCompare(b.startDate || ''));
-  const oldArchived = data.tenants.filter(t => t.archived && (() => { const a = accountOf(t); return a.items.reduce((x,i)=>x+i.amount,0) - a.paid !== 0; })());
+  const oldArchived = tenantsHere().filter(t => t.archived && (() => { const a = accountOf(t); return a.items.reduce((x,i)=>x+i.amount,0) - a.paid !== 0; })());
   if(!leases.length && !oldArchived.length) return '';
   let owe = 0;
   const cards = leases.map(l => {
@@ -298,7 +298,7 @@ function undoTerminateLease(id, lid){
 // 帳款頁：有起租日、還沒放進房間的房客
 function notYetSection(){
   const now = today();
-  const list = data.tenants.filter(t => tenantState(t) === 'notYet' && L(t).startDate).sort((a,b) => L(a).startDate.localeCompare(L(b).startDate));
+  const list = tenantsHere().filter(t => tenantState(t) === 'notYet' && L(t).startDate).sort((a,b) => L(a).startDate.localeCompare(L(b).startDate));
   if(!list.length) return '';
   const cards = list.map(t => {
     const a = accountOf(t), l = L(t), late = l.startDate <= now;

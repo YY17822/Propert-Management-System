@@ -40,6 +40,7 @@ for(const [name, json] of sets){
   const r = JSON.parse(run(`(() => {
     let d = typeof upgradeShape === 'function' ? upgradeShape(JSON.parse(__in)) : JSON.parse(__in);   // 第 2 階段起：先換成目前的記憶體格式
     if(typeof migrateRoomIds === 'function') d = migrateRoomIds(d);   // 4c 起：記憶體裡的房間存編號
+    if(typeof migrateProperty === 'function') d = migrateProperty(d); // 4d 起：房客、支出、設備…記上屬於哪一棟
     const tb = toTables(JSON.parse(JSON.stringify(d)));
     const problems = validateAll(tb);
     const d2 = fromTables(JSON.parse(JSON.stringify(tb)));

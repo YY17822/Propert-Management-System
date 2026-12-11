@@ -6,7 +6,7 @@ let equipSumWithScrapped = false;   // 購入金額合計是否包含已報廢�
 let equipFrom = '', equipTo = '';
 const priceSum = list => list.reduce((a,e)=>a+(Number(e.price)||0),0);
 function renderEquip(){
-  const all = data.equipment;
+  const all = equipmentHere();                                     // 只看目前這棟（4d）
   const locs = equipFilter === 'all' ? locationList() : [equipFilter];
   const scope = all.filter(e => locs.includes(e.location)), inUse = scope.filter(e => e.status !== 'scrapped');
   const sumList = (equipSumWithScrapped ? scope : inUse).filter(e => inRange(e.purchaseDate, equipFrom, equipTo));   // 區間內購入的設備
@@ -93,7 +93,7 @@ function saveEquip(id){
   const old = id && data.equipment.find(e => e.id === id);
   const why = old ? equipSaveProblem({ ...old, ...rec }) : '';      // 已付款：金額不能改得比已付的少
   if(why){ alert(why); return; }
-  const e = old ? Object.assign(old, rec) : { id:'e'+Date.now(), status:'inUse', ...rec };
+  const e = old ? Object.assign(old, rec) : { id:'e'+Date.now(), propertyId: curPid(), status:'inUse', ...rec };
   if(!old) data.equipment.push(e);
   const x = syncEquipExpense(e);                                    // 同步「設備購置」支出
   if(x && !old) expAfterSave(x, 'e');                               // 新增時勾了已付款 → 記一筆全額付款

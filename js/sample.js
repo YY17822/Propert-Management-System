@@ -155,5 +155,6 @@ function loadSample(){
     { id:'rc2', date:'2026-11-30', bankBalance: bookBalance('2026-11-30') - 30, note:'差 30 元，可能是手續費' }
   ];
   migrateRecon(data);                                      // 對帳紀錄記上帳戶（收款帳戶）
+  migrateProperty(data);                                   // 房客、支出、設備…記上屬於哪一棟（4d）
   save(); currentPage = 'account'; render();
 }

@@ -83,9 +83,8 @@ function insertPlaceholder(ph){
   ta.focus(); ta.selectionStart = ta.selectionEnd = s + ph.length;
   saveSetting(ta);
 }
-function saveSetting(el){
-  data.settings = data.settings || {};
+function saveSetting(el){   // 這棟的設定（提醒時機、訊息範本）
   const k = el.dataset.set, num = ['remindDaysBefore','overdueDaysAfter','leaseRemindDays'].includes(k);
-  data.settings[k] = num ? Math.max(0, Number(el.value)||0) : el.value;
+  propSettings()[k] = num ? Math.max(0, Number(el.value)||0) : el.value;
   save();
 }

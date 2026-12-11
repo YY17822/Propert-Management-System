@@ -37,7 +37,7 @@ const MUTATE=[
  "loadSample(); var RM=no=>typeof roomIdOf==='function'?roomIdOf(no):no;",   // 4c 起房間用編號（room:房號），舊版用房號
  "currentPage='room';render(); click('[data-act=\"removeFromRoom\"][data-room=\"'+RM('101')+'\"]'); $('#mo_date').value='2026-11-15'; click('[data-act=\"doRemoveFromRoom\"]')",
  "openAccount('s1'); $('#p_amount').value='5000'; click('[data-act=\"addPayment\"]')",
- "(()=>{ if(typeof openTerminateLease==='function'){ data.tenants.push({id:'N',name:'取消的人'}); data.leases.push({id:'LN',tenantId:'N',roomId:'',startDate:'2026-11-20',endDate:'2027-11-19',rent:7000,payCycle:'month',deposit:14000,rateChanges:[],rentAdjust:{}}); save(); openTerminateLease('N'); $('#tm_date').value='2026-11-19'; $('#tm_fee').value='3000'; click('[data-act=\"doTerminateLease\"]'); } else { data.tenants.push({id:'N',name:'取消的人',startDate:'2026-11-20',endDate:'2027-11-19',rent:7000,payCycle:'month',deposit:14000}); save(); openCancelTenant('N'); $('#cx_fee').value='3000'; click('[data-act=\"doCancelTenant\"]'); } })()",
+ "(()=>{ if(typeof openTerminateLease==='function'){ data.tenants.push({id:'N',name:'取消的人',...(typeof curPid==='function'?{propertyId:curPid()}:{})}); data.leases.push({id:'LN',tenantId:'N',roomId:'',startDate:'2026-11-20',endDate:'2027-11-19',rent:7000,payCycle:'month',deposit:14000,rateChanges:[],rentAdjust:{}}); save(); openTerminateLease('N'); $('#tm_date').value='2026-11-19'; $('#tm_fee').value='3000'; click('[data-act=\"doTerminateLease\"]'); } else { data.tenants.push({id:'N',name:'取消的人',startDate:'2026-11-20',endDate:'2027-11-19',rent:7000,payCycle:'month',deposit:14000}); save(); openCancelTenant('N'); $('#cx_fee').value='3000'; click('[data-act=\"doCancelTenant\"]'); } })()",
  "openRates('s2'); $('#rt_kind').value='rent'; $('#rt_from').value='2027-08-01'; $('#rt_rate').value='9000'; click('[data-act=\"addRate\"]')",
  "currentPage='meter';render(); const el=document.querySelector('[data-chg=\"initial\"][data-meter=\"'+RM('303')+'\"][data-kind=\"elec\"]'); el.value='777'; el.dispatchEvent(new Event('change',{bubbles:true}))",
  "data.meters[RM('201')].readings.push({id:'zz',date:'2026-12-05',value:99999}); save()",
@@ -109,4 +109,5 @@ const MUTATE=[
   await C.w.eval("(async()=>{ await Files.put('f1','x'); await Files.get('f1'); await Files.del('f1'); })()");
   check('上傳檔案透過 Files 交給儲存實作', C.w.eval('FOPS.join()')==='put f1,get f1,del f1');
   console.log(ok?'\n全部通過':'\n有失敗'); SN.close(); SO.close();
+  process.exitCode = ok ? 0 : 1;
 })();

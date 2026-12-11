@@ -49,7 +49,7 @@ function saveOpex(id){
   if(!expSaveCheck(old, amount, 'o')) return;               // 勾了已付款要有金額；金額不能比已付的少
   const rec = { date:v('date'), type:v('type'), item:v('item'), amount, vendor:v('vendor'), note:$('#o_note').value };
   if(old) Object.assign(old, rec);
-  else { const x = { id:'o'+Date.now(), category:'opex', ...rec }; data.expenses.push(x); expAfterSave(x, 'o'); }   // 勾了已付款 → 記一筆付款
+  else { const x = { id:'o'+Date.now(), category:'opex', propertyId: curPid(), ...rec }; data.expenses.push(x); expAfterSave(x, 'o'); }   // 勾了已付款 → 記一筆付款
   save(); closeModal(); render();
 }
 function deleteOpex(id){
@@ -100,7 +100,7 @@ function saveOpexTemplate(id){
   if(!v('name')){ alert('請輸入樣板名稱'); return; }
   const rec = { name:v('name'), type:v('type'), item:v('item'), amount: v('amount') === '' ? '' : Number(v('amount')), vendor:v('vendor'), note:$('#ot_note').value };
   if(id) Object.assign(data.expenseTemplates.find(t => t.id === id), rec);
-  else data.expenseTemplates.push({ id:'ot'+Date.now(), category:'opex', ...rec });
+  else data.expenseTemplates.push({ id:'ot'+Date.now(), category:'opex', propertyId: curPid(), ...rec });
   save(); render(); openOpexTemplates();
 }
 function deleteOpexTemplate(id){
@@ -114,7 +114,7 @@ function opexSaveAsTemplate(){
   if(!item){ alert('請先填寫項目'); return; }
   const name = prompt('樣板名稱：', item);
   if(!name) return;
-  data.expenseTemplates.push({ id:'ot'+Date.now(), category:'opex', name:name.trim(), type:$('#o_type').value, item,
+  data.expenseTemplates.push({ id:'ot'+Date.now(), category:'opex', propertyId: curPid(), name:name.trim(), type:$('#o_type').value, item,
     amount: $('#o_amount').value === '' ? '' : Number($('#o_amount').value), vendor:$('#o_vendor').value.trim(), note:$('#o_note').value });
   save(); render(); alert(`已存成樣板「${name.trim()}」`);
 }
@@ -124,17 +124,17 @@ function addOpexType(){
   if(!name){ alert('請輸入類別名稱'); return; }
   const types = opexTypesOf();
   if(types.includes(name)){ alert('已經有這個類別了'); return; }
-  data.settings.opexTypes = [...types, name]; save(); render();
+  propSettings().opexTypes = [...types, name]; save(); render();
 }
 function removeOpexType(name){
   const used = expensesOf('opex').filter(x => x.type === name).length, tpl = templatesOf('opex').filter(x => x.type === name).length;
   if(opexTypesOf().length <= 1){ alert('至少要保留一個類別'); return; }
   const usedText = [used ? `${used} 筆管銷` : '', tpl ? `${tpl} 個樣板` : ''].filter(Boolean).join('、');
   if(!confirm(usedText ? `「${name}」已經有 ${usedText}在用。刪除類別後，這些紀錄會保留原本的類別名稱，只是新增時不能再選它。確定刪除？` : `確定刪除類別「${name}」？`)) return;
-  data.settings.opexTypes = opexTypesOf().filter(t => t !== name); save(); render();
+  propSettings().opexTypes = opexTypesOf().filter(t => t !== name); save(); render();
 }
 function moveOpexType(name, dir){
   const t = [...opexTypesOf()], i = t.indexOf(name), j = i + dir;
   if(j < 0 || j >= t.length) return;
-  [t[i], t[j]] = [t[j], t[i]]; data.settings.opexTypes = t; save(); render();
+  [t[i], t[j]] = [t[j], t[i]]; propSettings().opexTypes = t; save(); render();
 }

@@ -83,7 +83,7 @@ function splitByDays(from, to, amount){
 // 依目前的看法，整理出所有收支項目
 function reportEntries(basis){   // basis：accrual 權責／due 按應收日／cash 現金（由報表畫面傳入）
   const cash = basis === 'cash', due = basis === 'due', out = [];
-  data.tenants.forEach(t => {
+  tenantsHere().forEach(t => {                    // 只算目前這棟（4d；4e 起可以選好幾棟）
     const room = roomOfTenant(t);
     if(cash){ out.push(...cashIncomeEntries(t)); return; }
     // 房租
@@ -122,7 +122,7 @@ function reportEntries(basis){   // basis：accrual 權責／due 按應收日／
 function expenseCashEntries(){
   const out = [], byId = new Map((data.expenses || []).map(m => [m.id, m]));
   const KIND = { maint:'maint', opex:'opex', bill:'bill', equipment:'equip' };
-  (data.expensePayments || []).forEach(p => {
+  expensePaymentsHere().forEach(p => {
     let used = 0;
     rowsWhere('expenseAllocations', 'paymentId', p.id).forEach(a => {
       const m = byId.get(a.expenseId); if(!m) return;

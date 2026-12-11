@@ -19,7 +19,7 @@ let [expFrom, expTo] = presetRange('year');   // 預設看今年
 function renderExpense(){
   const cats = EXP_CATS.map(([c]) => c);
   const inScope = x => cats.includes(x.category) && inRange(x.date, expFrom, expTo) && (expLoc === 'all' || expLocOf(x) === expLoc) && (!expUnpaidOnly || unpaidOf(x) > 0);
-  const scoped = (data.expenses || []).filter(inScope);                                  // 不篩類別、子類別：類別標籤的數字用
+  const scoped = expensesHere().filter(inScope);                                        // 只看目前這棟（4d）；不篩類別、子類別：類別標籤的數字用
   const base = scoped.filter(x => expCat === 'all' || x.category === expCat);
   const list = base.filter(x => expType === 'all' || x.type === expType).sort((a,b) => (b.date||'').localeCompare(a.date||''));
   const total = list.reduce((a,x) => a + (Number(x.amount)||0), 0), paid = list.reduce((a,x) => a + paidOf(x), 0);

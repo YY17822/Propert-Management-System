@@ -65,7 +65,7 @@ let expPayTouched = false;
 const expDescOf = m => `${EXP_CAT_LABEL[m.category] || ''}・${m.category === 'bill' ? `${m.type}${m.from ? ' ' + md(m.from) + '～' + md(m.to) : ''}` : (m.item || m.type || '')}`;
 function openExpPay(id){
   const x = (data.expenses || []).find(m => m.id === id); if(!x) return;
-  const rows = (data.expenses || []).filter(m => unpaidOf(m) > 0).sort((a, b) => (a.id === id ? -1 : b.id === id ? 1 : (a.date || '').localeCompare(b.date || '')));
+  const rows = expensesHere().filter(m => unpaidOf(m) > 0).sort((a, b) => (a.id === id ? -1 : b.id === id ? 1 : (a.date || '').localeCompare(b.date || '')));
   const left = unpaidOf(x);
   openModal(`
     <h3>付款</h3>

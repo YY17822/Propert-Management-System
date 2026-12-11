@@ -248,3 +248,23 @@ node tests/rooms.test.js
 - storage.test.js、equivalence.test.js（跟改結構前比）：步驟裡的房間用 RM('101')，兩邊各自換成自己的寫法；
   比對畫面時把屬性值 "room:101" 換回 "101"；equivalence 的舊版資料先 migrateRoomIds 再轉資料表
 - 電表資料表依房間順序存（編號不像房號會自動照數字排）
+
+## property.test.js：多棟物件的資料層（第 4 階段 4d-1）
+```
+node tests/property.test.js [上一版的資料夾]      # 例如 git archive HEAD 解出來的 4c 版本
+```
+1. 只有一棟：房客、支出、樣板、支出付款、設備都記上那一棟；設定分成這棟（data.propertySettings）和全系統（data.settings，只有畫面偏好）；
+   存成資料表 property_id 都是那一棟、設定一筆、畫面偏好放 legacy_docs 的 settings
+2. 上一版（4c）存在瀏覽器的資料 → 新版打開：正常模式；畫面偏好搬到全系統、提醒天數在這棟；帳款、報表、餘額一樣；存了再開一樣
+3. 加第二棟：Tenant、Room、帳款、支出、設備、報表、電表只看目前這棟，切過去才看得到；沒記物件的舊資料看房間補上
+4. 設定、收款帳戶各棟一份：催繳訊息用房客那棟的範本和帳號（不管目前看哪棟）；租約到期提醒用那棟的天數；
+   類別清單各自改；收款沒指定帳戶 → 那棟的收款帳戶
+5. 新增房客、維護整修、設備（含設備購置支出）記上目前這棟；支出付款跟著沖到的支出；公共用電、公共用水各棟一顆（第一棟照舊叫「公共用電」）
+6. 存成資料表每一列的 property_id 是自己那棟、設定每棟一筆、符合規格、讀回來再存一樣；重新開啟各棟資料、設定都在
+
+## 第 4 階段 4d-1 起的測試調整（資料歸屬物件、設定分棟）
+- 「這棟的設定」改用 propSettings()（提醒天數、帳單類別）：lease.test.js【13 之後的提醒天數】【38】
+- model.test.js：情境資料先經過 migrateProperty 再轉資料表（房客、支出等讀回來會帶 propertyId）
+- rooms.test.js【3】：報表只算目前這棟 → 第一棟看不到第二棟 101 的維修，切到第二棟才看得到
+- storage.test.js：步驟裡直接放進 data 的房客帶上 propertyId（跟從表單新增一樣）
+- lease、storage、resilience、property 測試有失敗時結束碼是 1（以前只印「有失敗」）

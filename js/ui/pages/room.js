@@ -114,7 +114,7 @@ function renderRoom(){
 //   換房要先解約、再重新簽約
 function openPickTenant(no){
   const holder = roomHolder(no);
-  const free = data.tenants.filter(t => { const l = currentLease(t);
+  const free = tenantsHere().filter(t => { const l = currentLease(t);
     return !t.archived && !t.roomId && l && !l.completedAt && !leaseEnded(l) && (!l.roomId || l.roomId === no) && (!holder || holder.tenantId === t.id); });
   openModal(`
     <h3>放入房客・${esc(roomCode(no))}</h3>

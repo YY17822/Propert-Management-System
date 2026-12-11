@@ -118,4 +118,5 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   check('選「用我的覆蓋」→ 用 force 存進去、通知消失', F.w.eval('calls.join()')==='tenants,tenants(force)' && F.txt('#statusBar')==='' && JSON.parse(dump(F.w)['suite:tenants'])[0].phone==='0944', F.w.eval('calls.join()'));
 
   console.log(ok?'\n全部通過':'\n有失敗'); S.close();
+  process.exitCode = ok ? 0 : 1;
 })();

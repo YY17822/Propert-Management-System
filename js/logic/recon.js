@@ -2,11 +2,12 @@
    計算：銀行對帳、帳面餘額
    ========================================================= */
 // 銀行帳戶（第 3 階段 3c 起依帳戶對帳）：每一筆金流算在一個帳戶
-//   收款、退款、支出付款、其他收支：有指定帳戶（bankAccountId）就用它；沒指定（含現金）→ 這棟的收款帳戶
-//   設備購置：收款帳戶（之後搬到支出付款再指定）
+//   收款、退款、支出付款、其他收支：有指定帳戶（bankAccountId）就用它；沒指定（含現金）→ 那一筆所屬那棟的收款帳戶
+//     （第 4 階段 4d：收款、退款看房客屬於哪一棟；支出付款看它自己的物件；不是看畫面上目前選的那棟）
 const defaultAccountId = () => receivingAccount().id;
 const bankAccountById = id => (data.bankAccounts || []).find(a => a.id === id) || receivingAccount();
-const acctOf = x => (x && x.bankAccountId) || defaultAccountId();
+const acctOf = x => !x ? defaultAccountId() : x.bankAccountId
+  || receivingAccount(x.tenantId ? propOf().tenantId(x.tenantId) : propOf().expensePayment(x)).id;
 // 帳戶的起始日、期初餘額（第 2 階段起記在銀行帳戶；以前是 data.bank）；沒給帳戶＝收款帳戶
 const bankOf = aid => { const a = aid ? bankAccountById(aid) : receivingAccount(); return { startDate: a.openingDate || '', openingBalance: a.openingBalance ?? 0 }; };
 // 某個帳戶的所有金流（含日期、來源、金額）；沒給帳戶＝收款帳戶

@@ -47,14 +47,17 @@ function migratePayDeposit(d){
 
 // 帳單類別加入「貸款利息」（放在「其他」前面）：已經存過類別清單的，補上一次就好
 //   之後使用者在設定裡刪掉，不會再加回來（記下 settings.billTypesLoan）
+//   第 4 階段 4d 起設定分棟：已經分好的資料，每一棟的設定各檢查一次
 function migrateBillTypes(d){
-  const st = d.settings = d.settings || {};
-  if(st.billTypesLoan) return d;
-  if(Array.isArray(st.billTypes) && st.billTypes.length && !st.billTypes.includes('貸款利息')){
-    const t = st.billTypes.slice(), k = t.indexOf('其他');
-    t.splice(k < 0 ? t.length : k, 0, '貸款利息'); st.billTypes = t;
-  }
-  st.billTypesLoan = 1;
+  const ps = d.propertySettings && typeof d.propertySettings === 'object' ? Object.values(d.propertySettings) : null;
+  (ps || [d.settings = d.settings || {}]).forEach(st => {
+    if(!st || typeof st !== 'object' || st.billTypesLoan) return;
+    if(Array.isArray(st.billTypes) && st.billTypes.length && !st.billTypes.includes('貸款利息')){
+      const t = st.billTypes.slice(), k = t.indexOf('其他');
+      t.splice(k < 0 ? t.length : k, 0, '貸款利息'); st.billTypes = t;
+    }
+    st.billTypesLoan = 1;
+  });
   return d;
 }
 // 舊資料轉換：合約條件原本記在房客身上 → 每位房客建一份租約（data.leases），房客只留個人資料

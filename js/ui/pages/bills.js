@@ -46,7 +46,7 @@ function saveBill(id){
   const rec = { type:v('type'), location:v('location'), from:v('from'), to:v('to'), date:v('date'),
                 usage: v('usage') === '' ? '' : Number(v('usage')), amount, vendor:v('vendor'), note:$('#b_note').value };
   if(old) Object.assign(old, rec);
-  else { const x = { id:'b'+Date.now(), category:'bill', ...rec }; data.expenses.push(x); expAfterSave(x, 'b'); }   // 勾了已付款 → 記一筆付款
+  else { const x = { id:'b'+Date.now(), category:'bill', propertyId: curPid(), ...rec }; data.expenses.push(x); expAfterSave(x, 'b'); }   // 勾了已付款 → 記一筆付款
   save(); closeModal(); render();
 }
 function deleteBill(id){
@@ -61,16 +61,16 @@ function addBillType(){
   if(!name){ alert('請輸入類別名稱'); return; }
   const types = billTypesOf();
   if(types.includes(name)){ alert('已經有這個類別了'); return; }
-  data.settings.billTypes = [...types, name]; save(); render();
+  propSettings().billTypes = [...types, name]; save(); render();
 }
 function removeBillType(name){
   const used = expensesOf('bill').filter(b => b.type === name).length;
   if(billTypesOf().length <= 1){ alert('至少要保留一個類別'); return; }
   if(!confirm(used ? `「${name}」已經有 ${used} 筆帳單在用。刪除類別後，這些帳單會保留原本的類別名稱，只是新增帳單時不能再選它。確定刪除？` : `確定刪除類別「${name}」？`)) return;
-  data.settings.billTypes = billTypesOf().filter(t => t !== name); save(); render();
+  propSettings().billTypes = billTypesOf().filter(t => t !== name); save(); render();
 }
 function moveBillType(name, dir){
   const t = [...billTypesOf()], i = t.indexOf(name), j = i + dir;
   if(j < 0 || j >= t.length) return;
-  [t[i], t[j]] = [t[j], t[i]]; data.settings.billTypes = t; save(); render();
+  [t[i], t[j]] = [t[j], t[i]]; propSettings().billTypes = t; save(); render();
 }

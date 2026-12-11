@@ -14,7 +14,7 @@ function confirmMeterChange(kind, room, change, what){
   const txt = meterImpactText(kind, room, change, `修改 ${roomCode(room)} ${kind === 'elec' ? '電表' : '水表'}的${what}`, '初始度數／初始日期只在第一次設定表的時候填。確定要修改嗎？');
   return !txt || confirm(txt);
 }
-const domId = (kind, id) => kind + '_' + roomList().concat(['公共用電','公共用水']).indexOf(id);
+const domId = (kind, id) => kind + '_' + roomList().concat([publicMeterKey('elec'), publicMeterKey('water')]).indexOf(id);
 // 一列抄表紀錄（卡片和歷史視窗共用）
 //   billed：billedReadings() 的結果（標出沒有向房客收費的期間）；inHistory：在歷史視窗裡（編輯完回到歷史視窗）
 let meterBilled = null;

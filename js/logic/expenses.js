@@ -3,8 +3,10 @@
      category：maint 維護整修／opex 管銷／bill 帳單（第 3 階段起還有 equipment 設備購置）
    樣板也一樣：data.expenseTemplates（category：maint／opex）
    ========================================================= */
-const expensesOf = cat => (data.expenses || []).filter(x => x.category === cat);
-const templatesOf = cat => (data.expenseTemplates || []).filter(x => x.category === cat);
+//   第 4 階段 4d：只看目前這棟（expensesHere）；要全部的直接讀 data.expenses
+const expensesHere = () => (data.expenses || []).filter(x => isHere(propOf().expense(x)));
+const expensesOf = cat => expensesHere().filter(x => x.category === cat);
+const templatesOf = cat => (data.expenseTemplates || []).filter(x => x.category === cat && isHere(propOf().template(x)));
 
 /* =========================================================
    應付（第 3 階段 3b）：支出＝應付；實際付錢記一筆付款，再沖到指定的支出
@@ -25,6 +27,10 @@ const expAllocatedFrom = pid => rowsWhere('expenseAllocations', 'paymentId', pid
 // 記一筆付款，沖 picks＝[{ expenseId, amount }]（沒沖掉的部分留著當未沖銷付款）
 function recordExpensePayment(rec, picks){
   data.expensePayments = data.expensePayments || []; data.expenseAllocations = data.expenseAllocations || [];
+  if(!rec.propertyId){   // 付款屬於哪一棟（4d）：沖到的第一筆支出那棟；沒沖到支出＝目前這棟
+    const x = picks.find(p => p.amount > 0), m = x && (data.expenses || []).find(e => e.id === x.expenseId);
+    rec.propertyId = (m && propOf().expense(m)) || curPid();
+  }
   data.expensePayments.push(rec);
   picks.filter(x => x.amount > 0).forEach(x => {
     const id = 'ea:' + x.expenseId + '|' + rec.id, a = data.expenseAllocations.find(y => y.id === id);
@@ -102,7 +108,7 @@ function syncEquipExpense(e){
   const x = equipExpenseOf(e.id), want = equipExpenseFields(e);
   if(!want){ if(x) removeExpense(x.id); return null; }
   if(x){ Object.assign(x, want); return x; }
-  const nx = { id: 'eq:' + e.id, category: 'equipment', vendor: '', note: '', ...want };
+  const nx = { id: 'eq:' + e.id, category: 'equipment', propertyId: propOf().equipment(e), vendor: '', note: '', ...want };
   data.expenses.push(nx);
   return nx;
 }

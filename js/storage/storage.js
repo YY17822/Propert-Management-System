@@ -86,6 +86,7 @@ function normalizeData(d){
   if(typeof migrateExpensePay === 'function') migrateExpensePay(d);   // 第 3 階段 3b：支出的已付金額 → 付款＋沖帳
   if(typeof migrateEquipExpense === 'function') migrateEquipExpense(d);   // 第 4 階段 4b：設備的購入金額 → 設備購置支出＋付款
   if(typeof migrateRecon === 'function') migrateRecon(d);              // 第 3 階段 3c：拿掉逐筆打勾；對帳紀錄、其他收支記上銀行帳戶
+  if(typeof migrateProperty === 'function') migrateProperty(d);        // 第 4 階段 4d：房客、支出、樣板、支出付款、設備記上屬於哪一棟
   ['meters','waterMeters'].forEach(k => { const m = d[k]['']; if(m && !(m.readings||[]).length) delete d[k]['']; });
   return d;
 }

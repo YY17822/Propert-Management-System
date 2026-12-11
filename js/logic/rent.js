@@ -91,7 +91,7 @@ function periodDayNote(l){
 // 租約到期提醒：已到期還住著（續住中，請盡快續約）；或在 N 天內到期（N 在設定分頁）
 function leaseAlert(l){
   if(!l || !l.endDate || l.terminatedAt || l.completedAt) return null;
-  const now = today(), left = daysBetween(now, l.endDate), within = Number(settingsOf().leaseRemindDays) || 0;
+  const now = today(), left = daysBetween(now, l.endDate), within = Number(settingsOf(leasePid(l)).leaseRemindDays) || 0;
   if(left < 0) return isHoldover(l) ? { level:'expired', text:`租約 ${l.endDate} 已到期 ${-left} 天，續住中，請盡快續約` } : null;
   if(left <= within) return { level:'soon', text: left === 0 ? `租約今天（${l.endDate}）到期` : `租約 ${l.endDate} 到期，剩 ${left} 天` };
   return null;
