@@ -6,6 +6,7 @@
 //   4. 一筆付款沖兩筆帳單 → 對帳流水帳一筆、現金報表算在付款那天
 //   5. 金額不能比已付的少；刪除付款 → 變回未付；多付的錢留著當未沖銷付款
 //   6. 刪除支出：只付這筆的付款一起刪；也付了別筆的留著（這筆的部分變成未沖銷）
+//   8. 設備購置（第 4 階段 4b）：舊資料轉換、新增勾已付款、分次付、改金額、刪除設備
 //   7. 支出分頁（第 4 階段 4a）：類別標籤、子類別／位置／未付清篩選、新增先選類別、編輯開對的表單
 const {JSDOM}=require('jsdom'); const serve=require('./serve'), path=require('path');
 let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  ✘ ')+name, extra); if(!cond) ok=false; };
@@ -26,7 +27,7 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   const want=w.eval(`JSON.stringify(Object.fromEntries((()=>{ const d=buildSample(); return [...d.maintenance, ...d.opex, ...d.bills]; })()
     .map(m=>[m.id, m.paid===undefined||m.paid===null ? (Number(m.amount)||0) : (m.paid===''?0:Number(m.paid))])))`);
   w.eval("loadSample()");
-  const got=w.eval("JSON.stringify(Object.fromEntries(data.expenses.map(m=>[m.id, paidOf(m)])))");
+  const got=w.eval("JSON.stringify(Object.fromEntries(data.expenses.filter(m=>m.category!=='equipment').map(m=>[m.id, paidOf(m)])))");   // 設備購置（4b）另外測
   check('每筆支出的已付金額跟原本一樣', want===got, got.slice(0,120));
   check('支出不再有 paid 欄位；每筆付款的日期＝那筆支出的日期', !w.eval("data.expenses.some(m=>'paid' in m)")
     && w.eval("data.expensePayments.every(p=>{ const a=data.expenseAllocations.find(x=>x.paymentId===p.id); const m=a&&data.expenses.find(x=>x.id===a.expenseId); return !a || (m && m.date===p.date); })"));
@@ -40,7 +41,7 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   check('上一版存的支出表有 paid 欄位（含沒付清的：0、部分付）', w.eval("oldTb.expenses.some(r=>r.paid===0) && oldTb.expenses.every(r=>'paid' in r || r.amount==null)"), w.eval("oldTb.expenses.filter(r=>'paid' in r).length"));
   check('開檔檢查：沒有問題（不會變唯讀）', w.eval("validateAll(JSON.parse(JSON.stringify(oldTb))).length")===0, w.eval("validateAll(JSON.parse(JSON.stringify(oldTb))).slice(0,2).join('；')"));
   w.eval("var dNew = normalizeData(fromTables(JSON.parse(JSON.stringify(oldTb)))); var keep_ = data; data = dNew");
-  const got1b=w.eval("JSON.stringify(Object.fromEntries(data.expenses.map(m=>[m.id, paidOf(m)])))"); w.eval("data = keep_");
+  const got1b=w.eval("JSON.stringify(Object.fromEntries(data.expenses.filter(m=>m.category!=='equipment').map(m=>[m.id, paidOf(m)])))"); w.eval("data = keep_");
   check('每筆支出的已付金額跟上一版一樣（沒付清的沒有被當成已付）', got1b===want, got1b.slice(0,120));
   check('轉完記憶體裡沒有 paid，再存一次的支出表也沒有 paid', !w.eval("dNew.expenses.some(m=>'paid' in m)") && !w.eval("toTables(JSON.parse(JSON.stringify(dNew))).expenses.some(r=>'paid' in r)"));
 
@@ -106,8 +107,8 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   w=await boot(); w.eval("loadSample(); expFrom=''; expTo=''; currentPage='expense'; render()");
   const n=c=>w.eval(`expensesOf('${c}').length`), tabs=()=>txt(w,'#tabs');
   check('分頁列只有「支出」，沒有維護整修、管銷、帳單', tabs().includes('支出') && !tabs().includes('維護整修') && !tabs().includes('管銷') && !tabs().includes('帳單'), tabs());
-  check('類別標籤：全部、維護整修、管銷、帳單，各自的筆數', txt(w,'.exp-cats').replace(/\s/g,'')===`全部${n('maint')+n('opex')+n('bill')}維護整修${n('maint')}管銷${n('opex')}帳單${n('bill')}`, txt(w,'.exp-cats'));
-  check('「全部」列出三類', w.document.querySelectorAll('.exp-table tbody tr').length===n('maint')+n('opex')+n('bill'));
+  check('類別標籤：全部、維護整修、管銷、帳單、設備購置，各自的筆數', txt(w,'.exp-cats').replace(/\s/g,'')===`全部${n('maint')+n('opex')+n('bill')+n('equipment')}維護整修${n('maint')}管銷${n('opex')}帳單${n('bill')}設備購置${n('equipment')}`, txt(w,'.exp-cats'));
+  check('「全部」列出四類', w.document.querySelectorAll('.exp-table tbody tr').length===n('maint')+n('opex')+n('bill')+n('equipment'));
   w.eval("click('[data-act=\"newExpense\"]')");
   check('「＋ 新增支出」→ 先選類別（三個按鈕）', !!w.document.querySelector('#modalBox [data-act="newMaint"]') && !!w.document.querySelector('#modalBox [data-act="newOpex"]') && !!w.document.querySelector('#modalBox [data-act="newBill"]'));
   w.eval("click('#modalBox [data-act=\"newBill\"]')");
@@ -125,12 +126,48 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   w.eval("click('[data-act=\"newMaint\"]')");
   check('篩了位置 → 新增維護整修預設那個位置', w.eval("$('#m_location').value")===loc);
   w.eval("closeModal(); chg('#expLoc','all'); click('[data-act=\"expCat\"][data-v=\"all\"]'); const u=document.querySelector('#expUnpaid'); u.checked=true; u.dispatchEvent(new Event('change',{bubbles:true}))");
-  check('只看未付清', w.document.querySelectorAll('.exp-table tbody tr').length===w.eval("data.expenses.filter(x=>['maint','opex','bill'].includes(x.category)&&unpaidOf(x)>0).length") && w.document.querySelectorAll('.exp-table tbody tr').length>0);
+  check('只看未付清', w.document.querySelectorAll('.exp-table tbody tr').length===w.eval("data.expenses.filter(x=>['maint','opex','bill','equipment'].includes(x.category)&&unpaidOf(x)>0).length") && w.document.querySelectorAll('.exp-table tbody tr').length>0);
   const oid=w.eval("expensesOf('opex')[0].id");
   w.eval(`expUnpaidOnly=false; render(); click('[data-act="editExpense"][data-id="${oid}"]')`);
   check('編輯 → 依類別打開那一類的表單（管銷）', !!w.document.querySelector('#o_item') && w.eval("$('[data-act=\"saveOpex\"]').dataset.id")===oid);
   w.eval("closeModal(); click('[data-act=\"expTemplates\"]')");
   check('「全部」按常用樣板 → 先選維護整修或管銷', !!w.document.querySelector('#modalBox [data-act="openTemplates"]') && !!w.document.querySelector('#modalBox [data-act="openOpexTemplates"]'));
+
+  console.log('\n【8】設備購置（第 4 階段 4b）：設備的購入金額＝一筆支出');
+  w=await boot();
+  const eqWant=w.eval(`JSON.stringify(buildSample().equipment.filter(e=>Number(e.price)>0&&e.purchaseDate).map(e=>[e.id,e.purchaseDate,Number(e.price)]).sort())`);
+  w.eval("loadSample()");
+  check('舊資料：有購入金額、購入日的設備 → 一筆設備購置支出，已全額付款（付款日＝購入日）', w.eval(`JSON.stringify(expensesOf('equipment').map(x=>[x.equipmentId,x.date,x.amount]).sort())`)===eqWant
+    && w.eval("expensesOf('equipment').every(x=>paidOf(x)===x.amount && expPaymentsOf(x).every(p=>p.date===x.date))"), w.eval(`JSON.stringify(expensesOf('equipment').map(x=>[x.equipmentId,x.date,x.amount]).sort())`).slice(0,100));
+  const sd8=w.eval("bankOf().startDate");
+  check('對帳流水帳：起始日之後買的設備，來源照舊寫「設備」', w.eval("bankFlows().filter(f=>f.src==='設備').length")===JSON.parse(eqWant).filter(e=>!sd8||e[1]>=sd8).length && JSON.parse(eqWant).filter(e=>!sd8||e[1]>=sd8).length>0, sd8);
+  w.eval("var tb8 = toTables(JSON.parse(JSON.stringify(data))); var d8 = normalizeData(fromTables(JSON.parse(JSON.stringify(tb8))))");
+  check('再開一次不會重複產生', w.eval("d8.expenses.filter(x=>x.category==='equipment').length")===JSON.parse(eqWant).length);
+  w.eval("currentPage='equip'; render(); openEquipForm(null,'101'); $('#e_name').value='除濕機'; $('#e_purchaseDate').value='2026-12-05'; $('#e_price').value='6800'; $('#e_paidNow').checked=true; click('[data-act=\"saveEquip\"]')");
+  const eq1=w.eval("data.equipment.find(e=>e.name==='除濕機').id");
+  check('新增設備勾「已付款」→ 設備購置支出 6,800、付清（付款日＝購入日）', w.eval(`JSON.stringify((x=>[x.date,x.amount,paidOf(x),expPaymentsOf(x)[0].date])(equipExpenseOf('${eq1}')))`)==='["2026-12-05",6800,6800,"2026-12-05"]');
+  w.eval("openEquipForm(null,'102'); $('#e_name').value='熱水器'; $('#e_purchaseDate').value='2026-12-06'; $('#e_price').value='9000'; click('[data-act=\"saveEquip\"]')");
+  const eq2=w.eval("data.equipment.find(e=>e.name==='熱水器').id"), x2=w.eval(`equipExpenseOf('${eq2}').id`);
+  w.eval("currentPage='expense'; expCat='equipment'; expFrom=''; expTo=''; render()");
+  check('沒勾 → 未付 9,000；支出分頁「設備購置」列出來、有「付款」按鈕', w.eval(`unpaidOf(equipExpenseOf('${eq2}'))`)===9000 && !!w.document.querySelector(`[data-act="openExpPay"][data-id="${x2}"]`) && !!w.document.querySelector('[data-act="newEquip"]'));
+  w.eval(`click('[data-act="openExpPay"][data-id="${x2}"]'); chg('#ep_amount','3000'); $('#ep_date').value='2026-12-08'; click('[data-act="saveExpPay"]')`);
+  check('先付 3,000：現金報表算在付款日 12/08，權責報表算在購入日 12/06', w.eval("reportEntries('cash').filter(e=>e.kind==='equip'&&e.sub==='熱水器').map(e=>e.date+':'+e.amount).join()")==='2026-12-08:3000'
+    && w.eval("reportEntries('accrual').filter(e=>e.kind==='equip'&&e.sub==='熱水器').map(e=>e.date+':'+e.amount).join()")==='2026-12-06:9000');
+  w.eval(`click('[data-act="editExpense"][data-id="${x2}"]')`);
+  check('支出分頁按編輯 → 打開設備表單，列出付款紀錄', !!w.document.querySelector('#e_name') && w.eval("$('#e_name').value")==='熱水器' && !!w.document.querySelector('[data-act="deleteExpPay"]'));
+  w.__alerts.length=0; w.eval("$('#e_price').value='2000'; click('[data-act=\"saveEquip\"]')");
+  check('已付 3,000，購入金額改成 2,000 → 擋下', w.__alerts.some(a=>a.includes('購入金額不能比已付的少')) && w.eval(`equipExpenseOf('${eq2}').amount`)===9000, w.__alerts[0]);
+  w.eval("$('#e_price').value='9500'; $('#e_location').value='103'; click('[data-act=\"saveEquip\"]')");
+  check('改購入金額、位置 → 支出跟著改', w.eval(`JSON.stringify((x=>[x.amount,x.location,unpaidOf(x)])(equipExpenseOf('${eq2}')))`)==='[9500,"103",6500]');
+  conf=''; w.confirm=m=>{ conf=m; return true; };
+  w.eval(`deleteEquip('${eq2}')`);
+  check('刪除設備 → 設備購置支出、只付它的付款一起刪（確認視窗有寫）', !w.eval(`equipExpenseOf('${eq2}')`) && !w.eval(`data.expenseAllocations.some(a=>a.expenseId==='${x2}')`) && conf.includes('設備購置支出') && conf.includes('會一起刪掉'), conf.split('\n').slice(-2).join(' '));
+  w.eval(`openEquipForm(data.equipment.find(e=>e.id==='${eq1}'))`);
+  w.__alerts.length=0; w.eval("$('#e_price').value=''; click('[data-act=\"saveEquip\"]')");
+  check('已付款的設備拿掉購入金額 → 擋下', w.__alerts.some(a=>a.includes('不能拿掉購入金額')) && !!w.eval(`equipExpenseOf('${eq1}')`));
+  w.eval("closeModal(); openEquipForm(null,'201'); $('#e_name').value='沒填金額'; $('#e_price').value=''; click('[data-act=\"saveEquip\"]')");
+  check('沒填購入金額 → 不產生支出', !w.eval("equipExpenseOf(data.equipment.find(e=>e.name==='沒填金額').id)"));
+  check('存成資料表符合規格', w.eval("validateAll(toTables(JSON.parse(JSON.stringify(data)))).length")===0, w.eval("validateAll(toTables(JSON.parse(JSON.stringify(data)))).slice(0,2).join('；')"));
 
   console.log(ok?'\n全部通過':'\n有失敗'); S.close(); process.exit(ok?0:1);
 })();

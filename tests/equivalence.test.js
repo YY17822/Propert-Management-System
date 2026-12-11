@@ -73,7 +73,8 @@ if(process.env.AS_TABLES){
   //   3a-4 起收款不再記「其中押金」（改成沖到押金那筆的沖帳），舊版的 legacy.deposit 也不比
   asTables=j=>{ ctx.__j=j; return vm.runInContext(`(() => { const tb = toTables(JSON.parse(__j)); delete tb.charges; delete tb.payment_allocations;
     tb.payments.forEach(p => { if(p.legacy){ delete p.legacy.deposit; if(!Object.keys(p.legacy).length) delete p.legacy; } });
-    tb.legacy_docs = tb.legacy_docs.filter(r => r.id !== 'ledgerV' && r.id !== 'msgRead' && r.id !== 'expPayV');
+    tb.legacy_docs = tb.legacy_docs.filter(r => r.id !== 'ledgerV' && r.id !== 'msgRead' && r.id !== 'expPayV' && r.id !== 'equipExpV');
+    tb.expenses = tb.expenses.filter(x => x.category !== 'equipment');            // 4b 起設備購置是支出（購入金額由報表、對帳比）
     delete tb.expense_payments; delete tb.expense_allocations;                      // 3b 起支出的已付金額在付款表（已付由畫面的已付欄、報表比）
     Object.values(tb).forEach(rows => rows.forEach(r => { delete r.cleared; }));       // 3c 起不再逐筆打勾
     ['bank_adjustments', 'reconciliations'].forEach(t => tb[t].forEach(r => {             // 3c 起記帳戶（舊版沒記 → 收款帳戶）
@@ -99,7 +100,7 @@ const textDiff=(a,b)=>{ let i=0; while(i<a.length && a[i]===b[i]) i++; return '�
   let diff=0;
   for(let i=0;i<STEPS.length;i++){
     const snap=x=>{ x.log.length=0; let err=''; try{ x.w.eval(STEPS[i]); }catch(e){ err='THROW:'+e.message; }
-      return JSON.stringify({err, log:x.log.slice(), data:asTables(x.w.eval('JSON.stringify(data)')), view:(process.env.AS_TABLES && ['maint','opex','bills','expense'].includes(x.w.eval('currentPage'))) ? x.w.eval("JSON.stringify((data.expenses||[].concat(data.maintenance||[],data.opex||[],data.bills||[])).map(x=>[x.id,Number(x.amount)||0,paidOf(x)]).sort())") : (process.env.AS_TABLES && x.w.eval('currentPage')==='recon') ? x.w.eval('JSON.stringify({ bal: bookBalance(today()), flows: bankFlows().map(f=>[f.date,f.amt,f.src]) })') : noUnread(sameNames(x.w.document.getElementById('view').innerHTML)), modal:x.w.document.getElementById('modal').className+sameModal(x.w.document.getElementById('modalBox').innerHTML), tabs:noExpTabs(noUnread(x.w.document.getElementById('tabs').innerHTML)), ver:x.w.document.getElementById('version').textContent}); };
+      return JSON.stringify({err, log:x.log.slice(), data:asTables(x.w.eval('JSON.stringify(data)')), view:(process.env.AS_TABLES && ['maint','opex','bills','expense'].includes(x.w.eval('currentPage'))) ? x.w.eval("JSON.stringify((data.expenses||[].concat(data.maintenance||[],data.opex||[],data.bills||[])).filter(x=>x.category!=='equipment').map(x=>[x.id,Number(x.amount)||0,paidOf(x)]).sort())") : (process.env.AS_TABLES && x.w.eval('currentPage')==='recon') ? x.w.eval('JSON.stringify({ bal: bookBalance(today()), flows: bankFlows().map(f=>[f.date,f.amt,f.src]) })') : noUnread(sameNames(x.w.document.getElementById('view').innerHTML)), modal:x.w.document.getElementById('modal').className+sameModal(x.w.document.getElementById('modalBox').innerHTML), tabs:noExpTabs(noUnread(x.w.document.getElementById('tabs').innerHTML)), ver:x.w.document.getElementById('version').textContent}); };
     const strip=j=>process.env.IGNORE_VER?JSON.stringify({...JSON.parse(j),ver:''}):j;
     const known=j=>{ if(!KNOWN_STEPS[i]) return j; const o=JSON.parse(j); KNOWN_STEPS[i].forEach(k=>{ o[k]='（已知差異，不比）'; }); return JSON.stringify(o); };
     const a=known(strip(snap(A))), b=known(strip(snap(B)));

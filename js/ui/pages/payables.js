@@ -50,6 +50,7 @@ function expDeleteText(x){
 function openExpenseForm(id){
   const x = (data.expenses || []).find(m => m.id === id); if(!x) { closeModal(); return; }
   if(x.category === 'maint') openMaintForm(x); else if(x.category === 'opex') openOpexForm(x); else if(x.category === 'bill') openBillForm(x);
+  else if(x.category === 'equipment'){ const e = data.equipment.find(q => q.id === x.equipmentId); if(e) openEquipForm(e); else closeModal(); }   // 設備購置：在設備表單改
 }
 function deleteExpPay(pid, expId){
   const p = (data.expensePayments || []).find(x => x.id === pid); if(!p) return;

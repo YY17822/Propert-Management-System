@@ -34,14 +34,16 @@ function bankFlows(aid){
   };
   (data.payments || []).forEach(p => { if(acctOf(p) === aid) out.push({ id:p.id, date:p.date, src:'房客收款', desc:`${payRoom(p)} ${tName(p.tenantId)}・${p.method || ''}${p.note ? '・' + p.note : ''}`, amt: p.amount }); });
   (data.refunds || []).forEach(r => { if(Number(r.payout) && acctOf(r) === aid) out.push({ id:r.id, date:r.date, src:'退款', desc:`${tRoom(r.tenantId, r.leaseId, r.date)} ${tName(r.tenantId)}・${REFUND_KINDS[r.kind]}${r.note ? '・' + r.note : ''}`, amt: -Number(r.payout) }); });
-  if(aid === defaultAccountId()) data.equipment.forEach(e => { if(Number(e.price)) out.push({ id:e.id, date:e.purchaseDate, src:'設備', desc:`${e.location} ${e.name}`, amt: -Number(e.price) }); });
   // 支出付款（第 3 階段 3b）：一筆付款一筆；來源看沖到哪一類支出（好幾類寫「支出」），說明寫第一筆支出（好幾筆加「等 N 筆」）
-  const expDesc = m => m.category === 'maint' ? `${m.location} ${m.item}` : m.category === 'bill' ? `${m.type}${m.from ? ' ' + md(m.from) + '～' + md(m.to) : ''}` : (m.item || m.type || '');
-  (data.expensePayments || []).forEach(p => {
+  const expDesc = m => m.category === 'maint' || m.category === 'equipment' ? `${m.location} ${m.item}` : m.category === 'bill' ? `${m.type}${m.from ? ' ' + md(m.from) + '～' + md(m.to) : ''}` : (m.item || m.type || '');
+  //   設備購置的付款排在其他支出前面（跟 4b 以前「設備」排在維護整修前面一樣）；來源照舊寫「設備」
+  const isEquipPay = p => rowsWhere('expenseAllocations', 'paymentId', p.id).some(a => ((data.expenses || []).find(m => m.id === a.expenseId) || {}).category === 'equipment');
+  const eps = data.expensePayments || [];
+  [...eps.filter(isEquipPay), ...eps.filter(p => !isEquipPay(p))].forEach(p => {
     if(acctOf(p) !== aid) return;
     const ms = rowsWhere('expenseAllocations', 'paymentId', p.id).map(a => (data.expenses || []).find(m => m.id === a.expenseId)).filter(Boolean);
     const cats = [...new Set(ms.map(m => m.category))];
-    const src = cats.length === 1 ? EXP_CAT_LABEL[cats[0]] : cats.length ? '支出' : '支出（未沖銷）';
+    const src = cats.length === 1 ? (cats[0] === 'equipment' ? '設備' : EXP_CAT_LABEL[cats[0]]) : cats.length ? '支出' : '支出（未沖銷）';
     out.push({ id:p.id, date:p.date, src, desc: (ms[0] ? expDesc(ms[0]) : (p.vendor || '')) + (ms.length > 1 ? ` 等 ${ms.length} 筆` : '') + (p.note ? '・' + p.note : ''), amt: -p.amount });
   });
   (data.bankAdj || []).forEach(a => { if(acctOf(a) === aid) out.push({ id:a.id, date:a.date, src: a.amount >= 0 ? '其他收入' : '其他支出', desc:a.item + (a.note ? '・' + a.note : ''), amt: a.amount, manual:true, reconId: a.reconId || '' }); });

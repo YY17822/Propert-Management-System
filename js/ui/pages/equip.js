@@ -74,7 +74,9 @@ function openEquipForm(e, loc){
       <label>購入金額<input type="number" min="0" id="e_price" value="${esc(e.price)}"></label>
       <label>保固到期<input type="date" id="e_warranty" value="${esc(e.warranty)}"></label>
       <label class="full">備註<textarea id="e_note">${esc(e.note)}</textarea></label>
+      ${e.id && equipExpenseOf(e.id) ? expPaidField(equipExpenseOf(e.id), 'e') : !e.id ? expPaidField(null, 'e') : ''}
     </div>
+    <div class="small muted" style="margin-top:8px">有填購入金額和購入日，就會在「支出」記一筆「設備購置」，付款、報表、對帳都跟其他支出一樣。</div>
     <div class="form-actions">
       ${e.id ? `<button class="btn danger" style="margin-right:auto" data-act="deleteEquip" data-id="${e.id}">刪除</button>` : ''}
       <button class="btn" data-act="closeModal">取消</button>
@@ -86,8 +88,15 @@ function saveEquip(id){
   if(!v('name')){ alert('請輸入設備名稱'); return; }
   const rec = { location:v('location'), name:v('name'), model:v('model'), purchaseDate:v('purchaseDate'),
                 price: v('price') === '' ? '' : Number(v('price')), warranty:v('warranty'), note:$('#e_note').value };
-  if(id) Object.assign(data.equipment.find(e => e.id === id), rec);
-  else data.equipment.push({ id:'e'+Date.now(), status:'inUse', ...rec });
+  const now = $('#e_paidNow');
+  if(now && now.checked && !(Number(rec.price) > 0 && rec.purchaseDate)){ alert('勾了「已付款」，請先填購入金額和購入日'); return; }
+  const old = id && data.equipment.find(e => e.id === id);
+  const why = old ? equipSaveProblem({ ...old, ...rec }) : '';      // 已付款：金額不能改得比已付的少
+  if(why){ alert(why); return; }
+  const e = old ? Object.assign(old, rec) : { id:'e'+Date.now(), status:'inUse', ...rec };
+  if(!old) data.equipment.push(e);
+  const x = syncEquipExpense(e);                                    // 同步「設備購置」支出
+  if(x && !old) expAfterSave(x, 'e');                               // 新增時勾了已付款 → 記一筆全額付款
   save(); closeModal(); render();
 }
 function openScrap(id){
@@ -117,7 +126,9 @@ function unscrapEquip(id){
 }
 function deleteEquip(id){
   const e = data.equipment.find(x => x.id === id);
-  if(!confirm(`確定刪除「${e.location} ${e.name}」這筆設備紀錄？（報廢請用「報廢」，刪除會完全消失）`)) return;
+  const x = equipExpenseOf(id);
+  if(!confirm(`確定刪除「${e.location} ${e.name}」這筆設備紀錄？（報廢請用「報廢」，刪除會完全消失）` + (x ? `\n\n它的設備購置支出 ${money(x.amount)} 也會刪掉。` + expDeleteText(x) : ''))) return;
+  if(x) removeExpense(x.id);                                        // 連同設備購置支出（和只付它的付款）
   data.equipment = data.equipment.filter(x => x.id !== id);
   save(); closeModal(); render();
 }

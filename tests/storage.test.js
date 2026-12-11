@@ -28,7 +28,7 @@ const screens=w=>{ const out=[]; for(const p of PAGES){ w.eval(`currentPage='${p
 const noPayBtn=h=>h.replace(/<div><button class="btn sm" data-act="openExpPay" data-id="[^"]*">付款<\/button><\/div>/g,'');
 //   3c 起對帳頁重新設計（依帳戶、不再逐筆打勾、對帳補差額）：對帳頁改比帳上餘額和每一筆金流（日期、金額、來源）
 const reconCore=w=>JSON.stringify({ bal: w.eval('bookBalance(today())'), flows: JSON.parse(w.eval('JSON.stringify(bankFlows().map(f=>[f.date,f.amt,f.src]))')) });
-const expCore=w=>w.eval("JSON.stringify((data.expenses||[].concat(data.maintenance||[],data.opex||[],data.bills||[])).map(x=>[x.id,Number(x.amount)||0,paidOf(x)]).sort())");
+const expCore=w=>w.eval("JSON.stringify((data.expenses||[].concat(data.maintenance||[],data.opex||[],data.bills||[])).filter(x=>x.category!=='equipment').map(x=>[x.id,Number(x.amount)||0,paidOf(x)]).sort())");
 const screensCore=w=>{ const out=[expCore(w)]; for(const p of PAGES_COMMON){ w.eval(`currentPage='${p}';render()`); out.push(p==='recon' ? reconCore(w) : noPayBtn(sameNames(w.document.getElementById('view').innerHTML))); }
   for(const id of w.eval("data.tenants.map(t=>t.id)")){ w.eval(`openAccount('${id}')`); const q=s=>{ const e=w.document.querySelector('#modalBox '+s); return e?e.innerHTML:''; }; out.push(q('.sum-row')+q('table.items')); } return out; };
 const MUTATE=[
@@ -65,7 +65,8 @@ const MUTATE=[
   const O2=await boot(OLDU, legacy), N2=await boot(NEWU, legacy);
   const accs=w=>w.eval("JSON.stringify(data.tenants.map(t=>{const a=accountOf(t);return [t.id,a.balance,a.items.map(i=>[i.type,i.due,i.amount,i.covered])]}))");
   check('舊格式轉換：每位房客的帳款和舊版相同（合約欄位搬到租約，帳不變）', accs(O2.w)===accs(N2.w));
-  check('舊格式轉換：報表相同', ['accrual','due','cash'].every(b=>O2.w.eval(`rptBasis='${b}';JSON.stringify(reportEntries('${b}').map(e=>[e.date,e.kind,e.amount,e.sub]))`)===N2.w.eval(`JSON.stringify(reportEntries('${b}').map(e=>[e.date,e.kind,e.amount,e.sub]))`)));
+  // 報表項目的先後順序沒有意義（畫面都是加總）：排序後比（4b 起設備購置在支出那一段）
+  check('舊格式轉換：報表相同', ['accrual','due','cash'].every(b=>O2.w.eval(`rptBasis='${b}';JSON.stringify(reportEntries('${b}').map(e=>JSON.stringify([e.date,e.kind,e.amount,e.sub])).sort())`)===N2.w.eval(`JSON.stringify(reportEntries('${b}').map(e=>JSON.stringify([e.date,e.kind,e.amount,e.sub])).sort())`)));
   await N2.w.eval('flushSave()'); const st2=dump(N2.w);
   check('轉換後寫成資料表，舊的整包保留', 'suite:_tables' in st2 && 'suiteDemo2' in st2);
   const N3=await boot(NEWU, st2); check('轉換後再開一次：資料相同', canon(N3.w.eval('data'))===canon(N2.w.eval('data')));
@@ -90,7 +91,7 @@ const MUTATE=[
     check('舊版存成舊格式資料表（docs、readings、maintenance…）', ['docs','readings','maintenance'].every(t=>JSON.parse(vst['suite:_tables']).includes(t)));
     const V2=await boot(V1U, vst), N4=await boot(NEWU, vst);
     check('新版打開舊格式：每位房客的帳款和舊版相同', accs(V2.w)===accs(N4.w));
-    check('新版打開舊格式：報表相同', ['accrual','due','cash'].every(b=>V2.w.eval(`JSON.stringify(reportEntries('${b}').map(e=>[e.date,e.kind,e.amount,e.sub]))`)===N4.w.eval(`JSON.stringify(reportEntries('${b}').map(e=>[e.date,e.kind,e.amount,e.sub]))`)));
+    check('新版打開舊格式：報表相同', ['accrual','due','cash'].every(b=>V2.w.eval(`JSON.stringify(reportEntries('${b}').map(e=>JSON.stringify([e.date,e.kind,e.amount,e.sub])).sort())`)===N4.w.eval(`JSON.stringify(reportEntries('${b}').map(e=>JSON.stringify([e.date,e.kind,e.amount,e.sub])).sort())`)));
     check('新版打開舊格式：13 個分頁＋帳款視窗的金額（總覽、應收明細）和舊版相同', JSON.stringify(screensCore(V2.w))===JSON.stringify(screensCore(N4.w)));
     await new Promise(r=>setTimeout(r,20)); await N4.w.eval('flushSave()'); const nst=dump(N4.w);
     const empties=['docs','readings','maintenance','opex','bills','bankAdj','recons'].filter(t=>nst['suite:'+t]!==undefined);

@@ -3,13 +3,14 @@
      上方用類別標籤篩選（全部／維護整修／管銷／帳單），再依子類別、日期、位置、只看未付清篩選
      新增、編輯時依類別顯示不同欄位（沿用各自的表單：openMaintForm／openOpexForm／openBillForm）
    ========================================================= */
-const EXP_CATS = [['maint','維護整修'], ['opex','管銷'], ['bill','帳單']];   // 4b 起多「設備購置」
+const EXP_CATS = [['maint','維護整修'], ['opex','管銷'], ['bill','帳單'], ['equipment','設備購置']];   // 設備購置：4b 起
 const EXP_CAT_COLORS = { maint:['#b2452e','#f8e0d9'], opex:['#a63f73','#f6dfeb'], bill:['#5b5fa8','#e4e5f6'], equipment:['#a66d12','#f8ebcf'] };
 const expCatChip = c => { const [fg,bg] = EXP_CAT_COLORS[c] || EXP_CAT_COLORS.opex; return `<span class="type-chip" style="color:${fg};background:${bg}">${esc(EXP_CAT_LABEL[c] || c)}</span>`; };
-const expTypeChip = x => x.category === 'maint' ? typeChip(x.type) : x.category === 'bill' ? billChip(x.type) : opexChip(x.type);
+const expTypeChip = x => x.category === 'maint' ? typeChip(x.type) : x.category === 'bill' ? billChip(x.type) : x.category === 'equipment' ? '<span class="muted">—</span>' : opexChip(x.type);   // 設備購置沒有子類別
 // 子類別的選項（依類別）
 const expTypesOf = cat => cat === 'maint' ? [...new Set([...MAINT_TYPES, ...expensesOf('maint').map(m => m.type).filter(Boolean)])]
   : cat === 'bill' ? [...new Set([...billTypesOf(), ...expensesOf('bill').map(b => b.type).filter(Boolean)])]
+  : cat === 'equipment' ? ['設備購置']
   : [...new Set([...opexTypesOf(), ...expensesOf('opex').map(x => x.type).filter(Boolean)])];
 // 位置：維護整修＝房間或公共區域；帳單＝房間或全棟；管銷＝全棟
 const expLocOf = x => x.category === 'opex' ? '全棟' : (x.location || '全棟');
@@ -28,6 +29,7 @@ function renderExpense(){
   const eqName = id => { const e = data.equipment.find(x => x.id === id); return e ? e.name : ''; };
   const what = x => x.category === 'bill'
       ? `<b>${x.from || x.to ? `${esc(x.from)} ～ ${esc(x.to)}` : esc(x.type)}</b>${x.usage !== '' && x.usage != null ? `<div class="small muted">${esc(x.usage)} 度</div>` : ''}`   // 帳單：子類別已經在左邊，這裡寫帳單期間、用量
+      : x.category === 'equipment' ? `<b>${esc(x.item)}</b>${(e => e && e.model ? `<div class="small muted">${esc(e.model)}</div>` : '')(data.equipment.find(q => q.id === x.equipmentId))}`
       : `<b>${esc(x.item)}</b>${x.category === 'maint' && x.equipmentId && eqName(x.equipmentId) ? `<div class="small muted">設備：${esc(eqName(x.equipmentId))}</div>` : ''}`;
   const rows = list.map(x => `
     <tr>
@@ -37,13 +39,13 @@ function renderExpense(){
       <td class="num">${money(x.amount)}</td>
       <td class="num">${expPaidCell(x)}</td>
       <td><button class="btn sm" data-act="editExpense" data-id="${x.id}">編輯</button></td></tr>`).join('');
-  const newAct = { maint:'newMaint', opex:'newOpex', bill:'newBill' }[expCat] || 'newExpense';
+  const newAct = { maint:'newMaint', opex:'newOpex', bill:'newBill', equipment:'newEquip' }[expCat] || 'newExpense';
   const tplCount = expCat === 'maint' ? templatesOf('maint').length : expCat === 'opex' ? templatesOf('opex').length : templatesOf('maint').length + templatesOf('opex').length;
   const filterText = [rangeText(expFrom, expTo), expCat === 'all' ? '' : EXP_CAT_LABEL[expCat], expType === 'all' ? '' : expType, expLoc === 'all' ? '' : expLoc, expUnpaidOnly ? '未付清' : ''].filter(Boolean).join('・');
   return `
     <div class="toolbar">
       <h2>支出</h2>
-      ${expCat !== 'bill' ? `<button class="btn" data-act="expTemplates">📋 常用樣板（${tplCount}）</button>` : ''}
+      ${expCat !== 'bill' && expCat !== 'equipment' ? `<button class="btn" data-act="expTemplates">📋 常用樣板（${tplCount}）</button>` : ''}
       <button class="btn primary" data-act="${newAct}">＋ 新增${expCat === 'all' ? '支出' : EXP_CAT_LABEL[expCat]}</button>
     </div>
     <div class="seg exp-cats" style="margin:4px 0 10px">
@@ -69,7 +71,7 @@ function renderExpense(){
     ${list.length ? `<div class="tbl-wrap panel-table"><table class="mtable maint-table exp-table">
         <thead><tr><th>日期</th><th>類別</th><th>子類別</th><th>位置</th><th>項目</th><th>對象／廠商</th><th class="num">金額</th><th class="num">已付金額</th><th></th></tr></thead>
         <tbody>${rows}</tbody></table></div>`
-      : `<div class="empty">沒有符合的紀錄，按右上角「＋ 新增${expCat === 'all' ? '支出' : EXP_CAT_LABEL[expCat]}」開始記錄${expCat !== 'bill' ? '，或從「常用樣板」直接帶入' : ''}。</div>`}`;
+      : `<div class="empty">沒有符合的紀錄，按右上角「＋ 新增${expCat === 'all' ? '支出' : EXP_CAT_LABEL[expCat]}」開始記錄${expCat !== 'bill' && expCat !== 'equipment' ? '，或從「常用樣板」直接帶入' : ''}。</div>`}`;
 }
 // 新增支出：先選類別（各類別的欄位不同）
 function openNewExpense(){
@@ -80,6 +82,7 @@ function openNewExpense(){
       <button class="btn" data-act="newMaint">${expCatChip('maint')}　修繕、清潔、耗材（記位置、相關設備）</button>
       <button class="btn" data-act="newOpex">${expCatChip('opex')}　廣告、管理人事、稅費、保險等</button>
       <button class="btn" data-act="newBill">${expCatChip('bill')}　電費、水費、網路等帳單（記帳單期間、用量）</button>
+      <button class="btn" data-act="newEquip">${expCatChip('equipment')}　買設備（冷氣、熱水器…，一併新增設備紀錄）</button>
     </div>
     <div class="form-actions"><button class="btn" data-act="closeModal">取消</button></div>`);
 }

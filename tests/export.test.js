@@ -92,11 +92,11 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   // 舊格式的備份：拿租約測試存下的情境資料（改資料結構前的記憶體格式），用舊格式的方式轉成資料表
   const legacyData=require('fs').readFileSync(require('path').join(__dirname,'baseline','datasets','lease_000.json'),'utf8');
   w.__legacy=legacyData; const v1Tables=JSON.parse(w.eval('JSON.stringify(toTablesV1(JSON.parse(__legacy)))'));
-  const legacyExp=['maintenance','opex','bills'].reduce((n,t)=>n+v1Tables[t].length,0);
+  const legacyExp=['maintenance','opex','bills'].reduce((n,t)=>n+v1Tables[t].length,0);   // 比的時候不算設備購置（4b 起設備的購入金額另外產生支出）
   alerts.length=0; w.eval("data.tenants.push({id:'YY',name:'多的'}); save()"); await w.eval('flushSave()');
   w.confirm=()=>true; await restoreFrom(JSON.stringify({app:'園後街套房管理',version:88,tables:v1Tables}),'舊版備份.json');
   w.eval("click('[data-act=\"doRestore\"]')"); for(let i=0;i<50 && !alerts.some(a=>a.includes('已從')); i++) await new Promise(r=>setTimeout(r,50));
-  check('舊格式的備份也能還原：維護整修、管銷、帳單合成支出，房客、收款筆數一樣', alerts.some(a=>a.includes('已從「舊版備份.json」還原')) && w.eval('data.expenses.length')===legacyExp && w.eval('data.tenants.length')===v1Tables.tenants.length && w.eval('data.payments.length')===v1Tables.payments.length && w.eval('StoreState.mode')==='normal', alerts.slice(-1)[0]+` 支出 ${w.eval('data.expenses.length')}/${legacyExp}`);
+  check('舊格式的備份也能還原：維護整修、管銷、帳單合成支出，房客、收款筆數一樣', alerts.some(a=>a.includes('已從「舊版備份.json」還原')) && w.eval("data.expenses.filter(x=>x.category!=='equipment').length")===legacyExp && w.eval('data.tenants.length')===v1Tables.tenants.length && w.eval('data.payments.length')===v1Tables.payments.length && w.eval('StoreState.mode')==='normal', alerts.slice(-1)[0]+` 支出 ${w.eval('data.expenses.length')}/${legacyExp}`);
   await restoreFrom(jsonText,'套房管理備份_測試.json'); w.eval("click('[data-act=\"doRestore\"]')"); for(let i=0;i<50 && !alerts.some(a=>a.includes('已從「套房管理備份_測試')); i++) await new Promise(r=>setTimeout(r,50));
 
   console.log('\n【唯讀時從備份還原】');

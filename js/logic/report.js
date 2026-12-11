@@ -103,10 +103,10 @@ function reportEntries(basis){   // basis：accrual 權責／due 按應收日／
              .forEach(seg => out.push({ date:seg.date, kind:'util', amount:seg.amount, room:uRoom, sub:i.type }));
     });
   });
-  data.equipment.forEach(e => out.push({ date:e.purchaseDate, kind:'equip', amount:Number(e.price)||0, room:e.location, sub:e.name }));
   // 支出：現金 → 每一筆付款，照沖帳算在付款那天（見 expenseCashEntries）；權責、按應收日 → 支出金額
   if(cash) out.push(...expenseCashEntries());
   else {
+    expensesOf('equipment').forEach(x => out.push({ date:x.date, kind:'equip', amount: Number(x.amount)||0, room:x.location, sub:x.item }));   // 設備購置（4b 起是支出）
     expensesOf('maint').forEach(m => out.push({ date:m.date, kind:'maint', amount: Number(m.amount)||0, room:m.location, sub:m.type }));
     expensesOf('opex').forEach(x => out.push({ date:x.date, kind:'opex', amount: Number(x.amount)||0, room:'', sub:x.type }));
     // 帳單：權責 → 依帳單期間攤；按應收日 → 帳單日期
@@ -128,7 +128,7 @@ function expenseCashEntries(){
       const m = byId.get(a.expenseId); if(!m) return;
       used += a.amount;
       out.push({ date:p.date, kind: KIND[m.category] || 'opex', amount:a.amount,
-                 room: m.category === 'bill' ? (m.location || '全棟') : m.category === 'opex' ? '' : (m.location || ''), sub:m.type });
+                 room: m.category === 'bill' ? (m.location || '全棟') : m.category === 'opex' ? '' : (m.location || ''), sub: m.category === 'equipment' ? m.item : m.type });
     });
     if(p.amount - used) out.push({ date:p.date, kind:'opex', amount:p.amount - used, room:'', sub:'未沖銷付款' });
   });

@@ -76,3 +76,52 @@ function migrateExpensePay(d){
   d.expPayV = 1;
   return d;
 }
+
+/* =========================================================
+   設備購置（第 4 階段 4b）：設備的購入金額＝一筆「設備購置」支出（category equipment，equipmentId 連到設備）
+     購入金額、購入日、位置還是在設備表單填，儲存時同步那筆支出（syncEquipExpense）；付款跟其他支出一樣
+     報表、對帳讀支出和付款（不再直接讀設備的購入金額）
+   ========================================================= */
+const equipExpenseOf = id => (data.expenses || []).find(x => x.category === 'equipment' && x.equipmentId === id) || null;
+// 設備 → 那筆支出應該長的樣子（沒有購入金額或購入日 → null）
+function equipExpenseFields(e){
+  const amt = e.price === '' || e.price == null ? 0 : Number(e.price) || 0;
+  if(!(amt > 0) || !e.purchaseDate) return null;
+  return { date: e.purchaseDate, type: '設備購置', item: e.name, location: e.location, equipmentId: e.id, amount: amt };
+}
+// 存設備前檢查：已付款的那筆，金額不能改得比已付的少、不能拿掉金額或購入日。回傳要提示的文字（沒問題回傳 ''）
+function equipSaveProblem(e){
+  const x = equipExpenseOf(e.id), want = equipExpenseFields(e);
+  if(!x || !paidOf(x)) return '';
+  if(!want) return `這台設備的購入金額已經付了 ${money(paidOf(x))}，不能拿掉購入金額或購入日。\n\n要拿掉，請先刪掉付款。`;
+  if(want.amount < paidOf(x)) return `這台設備已經付了 ${money(paidOf(x))}，購入金額不能比已付的少。\n\n要改少，請先刪掉付款。`;
+  return '';
+}
+// 存設備後：同步那筆支出（新增、更新；沒有金額或購入日就拿掉，連同只付這筆的付款）。回傳那筆支出（或 null）
+function syncEquipExpense(e){
+  const x = equipExpenseOf(e.id), want = equipExpenseFields(e);
+  if(!want){ if(x) removeExpense(x.id); return null; }
+  if(x){ Object.assign(x, want); return x; }
+  const nx = { id: 'eq:' + e.id, category: 'equipment', vendor: '', note: '', ...want };
+  data.expenses.push(nx);
+  return nx;
+}
+// 舊資料轉換（讀檔時，只轉一次 equipExpV）：有購入金額、購入日的設備 → 一筆設備購置支出＋全額付款（付款日＝購入日、轉帳、收款帳戶）
+//   以前設備的購入金額在購入日直接算支出、算銀行支出 → 轉完報表、對帳都一樣
+function migrateEquipExpense(d){
+  if(d.equipExpV) return d;
+  d.expenses = d.expenses || []; d.expensePayments = d.expensePayments || []; d.expenseAllocations = d.expenseAllocations || [];
+  const acct = ((d.properties || [])[0] || {}).receivingAccountId;
+  (d.equipment || []).forEach(e => {
+    if(d.expenses.some(x => x.category === 'equipment' && x.equipmentId === e.id)) return;
+    const want = equipExpenseFields(e); if(!want) return;
+    const xid = 'eq:' + e.id, pid = 'ep:' + xid;
+    d.expenses.push({ id: xid, category: 'equipment', vendor: '', note: '', ...want });
+    const p = { id: pid, date: want.date, amount: want.amount, method: '轉帳', vendor: '' };
+    if(acct) p.bankAccountId = acct;
+    d.expensePayments.push(p);
+    d.expenseAllocations.push({ id: 'ea:' + xid + '|' + pid, paymentId: pid, expenseId: xid, amount: want.amount });
+  });
+  d.equipExpV = 1;
+  return d;
+}
