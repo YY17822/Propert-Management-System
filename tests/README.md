@@ -294,3 +294,19 @@ node tests/property.test.js [上一版的資料夾]      # 例如 git archive HE
 - 支出大類別（property.test【10】）：全系統設定可以改名稱、排序、停用；新增大類別（比照維護整修或管銷，支出記 category＝比照的那類＋group＝大類別，
   資料表 expenses／expense_templates.group_key）；新增大類別的子類別存在這棟的設定（catTypes）；報表、Excel 多一種支出（kind＝大類別的 key）
   - 只有內建四類、沒改名時，報表、支出分頁的畫面和以前逐字相同（equivalence、storage 不用改）
+
+## audit.test.js：軟刪除、異動紀錄（第 5 階段 5a）
+```
+node tests/audit.test.js [上一版的資料夾]
+```
+1. 刪除＝同一筆加上 deleted_at 寫回去（收款連同沖帳）；重新開啟看不到、帳一樣、沒有待存的
+2. 異動紀錄 audit_log：新增／修改／刪除各記一筆（表、編號、誰、時間、修改前後的整筆）；應收明細不記；編號不重複、符合規格；不在 data 裡
+3. 刪掉的編號又加回來 → 整筆蓋回去、記 insert
+4. legacy_docs 真的刪掉、不記異動
+5. 這台瀏覽器只留最近 5,000 筆異動紀錄
+6. 外鍵只看還在的資料（還在的指向刪掉的 → 損毀；刪掉的本身不檢查）
+7. 上一版存的資料 → 新版打開、刪除、再開：正常模式
+
+## 第 5 階段 5a 起的測試調整
+- storage.test.js：刪一筆收款 → 那一筆（＋沖帳）是 upsert（加上 deleted_at），不是 remove
+- 資料表的 audit_log 不再從 data 寫出（toTables 沒有這張表），存檔時另外接在最後

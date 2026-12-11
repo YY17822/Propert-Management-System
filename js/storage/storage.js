@@ -170,7 +170,26 @@ const canWrite = () => StoreState.mode === 'normal';
 // ---------- 讀取：每張表各自讀、各自檢查，一張壞掉不影響其他張 ----------
 let storeAdapter = null;
 let confirmed = {};     // 確定已存進去的內容：表名 → Map(id → JSON)；save() 跟它比
-const snapOf = tb => { const s = {}; Object.entries(tb).forEach(([t, rows]) => { s[t] = new Map(rows.map(r => [r.id, JSON.stringify(r)])); }); return s; };
+// 確定已存進去的內容：只記還在的資料（刪掉的、異動紀錄不跟 data 比）
+const snapOf = tb => { const s = {}; Object.entries(tb).forEach(([t, rows]) => { if(t === 'audit_log') return; s[t] = new Map(rows.filter(r => !r.deleted_at).map(r => [r.id, JSON.stringify(r)])); }); return s; };
+/* ---------------------------------------------------------
+   軟刪除、異動紀錄（第 5 階段 5a）
+     刪除：資料表不真的刪掉那一筆，改成同一筆加上 deleted_at（刪除時間）；讀檔時看不到（fromTables 只讀還在的）
+       同一個編號之後又出現（例如重新產生的應收）＝整筆蓋回去、deleted_at 拿掉
+       真的刪掉的只有：過渡用的 legacy_docs、不在資料表規格裡的舊表（第 1 階段以前的格式）
+     異動紀錄 audit_log：每次存檔，每一筆新增／修改／刪除記一筆（哪張表、哪一筆、誰、什麼時候、修改前後的整筆內容）
+       只新增、不修改；不放進 data（需要時再讀）；應收明細（程式依合約、抄表算出來的）不記
+       這台瀏覽器只留最近 AUDIT_KEEP 筆（接資料庫後全部保留）；刪掉的資料本身一直留在原本的表（deleted_at），不受影響
+   --------------------------------------------------------- */
+const AUDIT_SKIP = new Set(['charges', 'legacy_docs', 'audit_log']), AUDIT_KEEP = 5000;
+const hardDelete = t => t === 'legacy_docs' || !SCHEMA[t];
+// 異動紀錄的編號：隨機（不用時間，跨次開啟也不會重複；也不會動到其他資料用時間取的編號）
+const auditId = () => 'au' + ((typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2));
+function auditRow(t, id, action, before, after, at){
+  const u = (typeof Auth !== 'undefined' && Auth.currentUser && Auth.currentUser()) || {};
+  return { id: auditId(), table_name: t, row_id: String(id), action, changed_at: at,
+           ...(u.id ? { changed_by: String(u.id) } : {}), ...(before ? { before } : {}), ...(after ? { after } : {}) };
+}
 const errText = e => (e && (e.name && e.name !== 'Error' ? e.name + '：' : '') + (e.message || String(e))) || '未知的錯誤';
 
 async function load(){
@@ -278,16 +297,21 @@ function flushSave(start){
         const problems = validateAll(tb);                    // 存檔前依資料表規格檢查：不符合的不存（程式有錯才會發生）
         if(problems.length){ const e = new Error('資料不符合資料表規格，這次沒有存檔：' + problems.slice(0, 3).join('；')); e.schema = problems; throw e; }
         const { ops } = pendingOps(tb);                      // 這一輪要存的（先算好，存的時候 data 再變也不影響）
-        const opts = { force: forceNext };
+        const opts = { force: forceNext }, at = new Date().toISOString(), audit = [];
+        const was = (t, id) => { const j = confirmed[t] && confirmed[t].get(id); return j ? JSON.parse(j) : null; };
         for(const o of ops.filter(o => o.op === 'remove')){
-          await storeAdapter.remove(o.t, o.ids, opts);
+          if(hardDelete(o.t)) await storeAdapter.remove(o.t, o.ids, opts);
+          else await storeAdapter.upsert(o.t, o.ids.map(id => ({ ...was(o.t, id), deleted_at: at })), opts);   // 軟刪除：同一筆加上刪除時間
+          if(!AUDIT_SKIP.has(o.t) && SCHEMA[o.t]) o.ids.forEach(id => audit.push(auditRow(o.t, id, 'delete', was(o.t, id), null, at)));
           o.ids.forEach(id => confirmed[o.t] && confirmed[o.t].delete(id));
         }
         for(const o of ops.filter(o => o.op === 'upsert')){
           await storeAdapter.upsert(o.t, o.items.map(x => x.row), opts);
+          if(!AUDIT_SKIP.has(o.t) && SCHEMA[o.t]) o.items.forEach(x => { const b = was(o.t, x.row.id); audit.push(auditRow(o.t, x.row.id, b ? 'update' : 'insert', b, x.row, at)); });
           confirmed[o.t] = confirmed[o.t] || new Map();
           o.items.forEach(x => confirmed[o.t].set(x.row.id, x.json));
         }
+        if(audit.length) await appendAudit(audit);
         forceNext = false;
       }while(flushAgain && canWrite());
       StoreState.saveError = null;
@@ -311,6 +335,15 @@ function flushSave(start){
   return flushPromise;
 }
 const retrySaveNow = () => { if(canWrite() && !StoreState.conflict) return flushSave(true); return Promise.resolve(); };
+// 異動紀錄：接在最後（實作有 append 就用，沒有就用 upsert）
+async function appendAudit(rows){
+  if(storeAdapter.append) return storeAdapter.append('audit_log', rows, AUDIT_KEEP);
+  return storeAdapter.upsert('audit_log', rows, {});
+}
+// 讀異動紀錄（畫面用；不在 data 裡）
+async function loadAudit(){
+  try{ return (await storeAdapter.loadTable('audit_log')) || []; }catch(e){ return []; }
+}
 // 衝突：用我的覆蓋
 function resolveConflictOverwrite(){ StoreState.conflict = null; forceNext = true; return flushSave(true); }
 

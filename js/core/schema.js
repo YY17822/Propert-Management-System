@@ -316,7 +316,8 @@ function validateRows(table, rows, all){
   if(!cols) return [`沒有這張表：${table}`];
   if(!Array.isArray(rows)) return ['內容不是資料列表'];
   const label = SCHEMA[table].label, seen = new Set(), idSets = {};
-  const idsOf = t => idSets[t] || (idSets[t] = new Set(((all && all[t]) || []).map(r => r && r.id)));
+  // 外鍵只算還在的資料（第 5 階段起刪除＝標記 deleted_at）：跟以前真的刪掉時一樣，還在的資料不能指向刪掉的；刪掉的那幾筆本身不檢查外鍵
+  const idsOf = t => idSets[t] || (idSets[t] = new Set(((all && all[t]) || []).filter(r => r && !r.deleted_at).map(r => r && r.id)));
   rows.forEach((r, i) => {
     const at = `第 ${i + 1} 筆${r && r.id ? `（${r.id}）` : ''}`;   // 表名由呼叫的地方加（validateAll、畫面上的提示）
     if(!r || typeof r !== 'object' || Array.isArray(r)){ out.push(`${at}不是正確的資料`); return; }
@@ -333,7 +334,7 @@ function validateRows(table, rows, all){
       }
       if(c.type === 'enum' && !c.opts.includes(v)) out.push(`${at}的${colLabel(k, table)}不是可用的選項：${JSON.stringify(v)}（可用：${c.opts.join('、')}）`);
       // 外鍵：指向的那張表有給（讀得進來）才檢查；讀不進來的表不知道裡面有什麼，不連帶判定別張表損毀
-      if(c.type === 'ref' && all && all[c.to] && c.to !== 'members' && !idsOf(c.to).has(v)) out.push(`${at}的${colLabel(k, table)}指向不存在的${SCHEMA[c.to].label}：${v}`);
+      if(c.type === 'ref' && all && all[c.to] && c.to !== 'members' && !r.deleted_at && !idsOf(c.to).has(v)) out.push(`${at}的${colLabel(k, table)}指向不存在的${SCHEMA[c.to].label}：${v}`);
     }
   });
   return out;

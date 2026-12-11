@@ -80,7 +80,8 @@ const MUTATE=[
   C.w.eval("openAccount('s2'); $('#p_amount').value='1000'; click('[data-act=\"addPayment\"]')"); await C.w.eval('flushSave()');
   check('收一筆款 → 只寫入那一筆（＋它的沖帳）', C.w.eval('OPS.join()')==='upsert payments 1 筆,upsert payment_allocations 1 筆', C.w.eval('OPS.join("、")'));
   C.w.eval("OPS.length=0; deletePayment(data.payments.at(-1).id,'s2')"); await C.w.eval('flushSave()');
-  check('刪一筆收款 → 只刪那一筆（＋它的沖帳）', C.w.eval('OPS.join()')==='remove payments 1 筆,remove payment_allocations 1 筆', C.w.eval('OPS.join("、")'));
+  // 第 5 階段 5a 起軟刪除：同一筆加上刪除時間（deleted_at）寫回去，不真的刪掉
+  check('刪一筆收款 → 只把那一筆（＋它的沖帳）標記刪除', C.w.eval('OPS.join()')==='upsert payments 1 筆,upsert payment_allocations 1 筆', C.w.eval('OPS.join("、")'));
   C.w.eval("OPS.length=0; currentPage='meter';render(); $('#mv_'+domId('elec','room:101')).value='3000'; $('#md_'+domId('elec','room:101')).value='2026-12-06'; click('[data-act=\"addReading\"][data-kind=\"elec\"][data-meter=\"room:101\"]')"); await C.w.eval('flushSave()');
   check('抄一次表 → 只寫入那一筆抄表（＋產生的電費應收）', C.w.eval('OPS.join()')==='upsert meter_readings 1 筆,upsert charges 1 筆', C.w.eval('OPS.join("、")'));
   C.w.eval("OPS.length=0; openTenantForm(data.tenants.find(t=>t.id==='s3')); $('#f_phone').value='0900-000-000'; click('[data-act=\"saveTenant\"]')"); await C.w.eval('flushSave()');

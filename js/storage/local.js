@@ -52,6 +52,14 @@ STORAGE_ADAPTERS.local = {
     rows.forEach(r => { const i = arr.findIndex(x => x.id === r.id); if(i >= 0) arr[i] = r; else arr.push(r); });
     this.write(t, arr);
   },
+  // 接在最後、只留最近 keep 筆（異動紀錄用；第 5 階段 5a）
+  async append(t, rows, keep){
+    let arr = this.cache[t];
+    if(!arr){ try{ arr = JSON.parse(localStorage.getItem(this.key(t)) || '[]'); }catch(e){ arr = []; } }
+    arr = arr.concat(rows);
+    if(keep && arr.length > keep) arr = arr.slice(arr.length - keep);
+    this.write(t, arr);
+  },
   // 整張表換掉（從備份還原用）：資料表清單壞掉也照樣寫，並把清單修好
   async replaceTable(t, rows){
     localStorage.setItem(this.key(t), JSON.stringify(rows));

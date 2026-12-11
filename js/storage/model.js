@@ -252,7 +252,8 @@ function toTables(d){
   tb.properties = d.properties.map(x => packRow(SPEC.properties, x, ctx));
   tb.rooms = d.rooms.map(x => packRow(SPEC.rooms, x, ctx));
   tb.bank_accounts = d.bankAccounts.map(x => packRow(SPEC.bankAccounts, x, ctx));
-  ['members', 'audit_log'].forEach(t => tb[t] = d.v2[t].map(r => ({ ...r })));
+  tb.members = d.v2.members.map(r => ({ ...r }));
+  delete tb.audit_log;                                   // 異動紀錄不在 data 裡，存檔時另外接在最後（第 5 階段 5a）
   tb.charges = d.charges.map(x => packRow(SPEC.charges, x, ctx, own(R.charge(x))));
   tb.payment_allocations = d.allocations.map(x => packRow(SPEC.allocations, x, ctx));
   // 設定：每一棟一筆（收款帳號在銀行帳戶）；全系統的設定（畫面偏好）放 legacy_docs 的 settings
@@ -321,7 +322,7 @@ function toTables(d){
 function fromTables(tb){
   const T = t => (tb[t] || []).filter(r => !r.deleted_at);
   const ctx = modelCtx(T('rooms'));
-  const d = { v2: { members: T('members'), audit_log: tb.audit_log || [] } };
+  const d = { v2: { members: T('members'), audit_log: [] } };   // 異動紀錄不讀進 data（第 5 階段 5a）
   // 物件、房間、銀行帳戶（第 1 階段存的銀行帳戶 legacy.bank 是當時舊格式的期初，已經不用）
   d.properties = T('properties').map(r => unpackRow(SPEC.properties, r, ctx));
   d.rooms = T('rooms').map(r => unpackRow(SPEC.rooms, r, ctx));
