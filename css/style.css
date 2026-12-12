@@ -326,6 +326,13 @@ dt{color:var(--muted)} dd{margin:0}
 .bank-row{align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}
 .bank-row.muted{opacity:.65}
 @media (max-width:700px){ .prop-select{max-width:140px} }
+/* 6d：左上角兩行，第一行目前物件（下拉選單，看起來像標題文字）、第二行「套房管理」＝設定分頁 */
+header .brand.brand-box{display:flex;flex-direction:column;align-items:flex-start;flex-shrink:0;padding:8px 0;line-height:1.25}
+.brand-box .prop-select{font-weight:700;font-size:inherit;border:1px solid transparent;background:transparent;padding:2px 4px;margin-left:-6px;max-width:200px}
+.brand-box .prop-select:hover,.brand-box .prop-select:focus{border-color:var(--line-strong);background:var(--panel)}
+.brand-box .brand-name{padding:2px 0}
+.brand-box .brand-name.hidden{display:none}
+.brand-box .brand-link{display:block;padding:2px 6px !important;margin-left:-6px}
 .bank-row{display:block}
 .bank-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px}
 .bank-meta .btn{margin-left:auto}

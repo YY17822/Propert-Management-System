@@ -6,7 +6,7 @@ function render(){ withCalcCache(render_); }   // 同一次畫面更新，同一
 function render_(){
   const unread = unreadCount();
   $('#brandLink').classList.toggle('active', currentPage === 'settings');   // 點左上角店名＝設定分頁
-  renderPropertySwitch();                                                 // 店名＝目前物件；兩棟以上有切換選單（4d-2）
+  renderPropertySwitch();                                                 // 左上角：目前物件的下拉選單（只有一棟也顯示，6d）
   $('#tabs').innerHTML = Object.entries(PAGES).filter(([key]) => key !== 'settings').map(([key, p]) =>
     `<a data-act="go" data-page="${key}" class="${key===currentPage?'active':''} ${p.tip ? 'icon-tab' : ''}" ${p.tip ? `title="${p.tip}"` : ''}>${p.title}${key==='account' && unread ? `<span class="tab-badge">${unread}</span>` : ''}</a>`
   ).join('');

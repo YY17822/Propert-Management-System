@@ -143,7 +143,9 @@ const PREV=process.argv[2];
   console.log('\n【7】畫面（4d-2）：目前物件、房間、物件、銀行帳戶的管理');
   w=await boot(); w.eval("loadSample(); currentPage='room'; render()");
   const sv=v=>w.eval(`currentPage='settings'; settingsView='${v}'; render(); document.querySelector('#view').textContent.replace(/\\s+/g,' ')`);
-  check('只有一棟：沒有切換選單，店名是物件名稱', w.document.querySelector('#propSel').classList.contains('hidden') && txt(w,'#brandName')==='園後街');
+  const selTxt=()=>{ const o=w.document.querySelector('#propSel').selectedOptions[0]; return o?o.textContent:''; };
+  check('只有一棟：左上角也是下拉選單（一個選項、選園後街），下面是「套房管理」', !w.document.querySelector('#propSel').classList.contains('hidden') && w.document.querySelectorAll('#propSel option').length===1 && selTxt()==='園後街'
+    && w.document.querySelector('#brandName').classList.contains('hidden') && txt(w,'#brandLink')==='套房管理');
   let v=sv('prop');
   check('這棟的設定：物件資料、收款帳號、房間（11 間含公共區域）、提醒、訊息、類別；沒有備份', v.includes('物件資料') && v.includes('收款帳號') && w.document.querySelectorAll('table.room-admin tbody tr').length===11
     && v.includes('提醒時機') && v.includes('帳單類別') && !w.document.querySelector('[data-act="exportJson"]'));
@@ -185,10 +187,10 @@ const PREV=process.argv[2];
   const P2=w.eval("data.properties.find(p=>p.name==='中正路').id");
   check('新增物件：切換過去、房間 101 102 201 車庫＋公共區域、新的收款帳戶', w.eval("curPid()")===P2 && w.eval("locationList().map(roomCode).join()")==='101,102,201,車庫,公共區域'
     && w.eval("receivingAccount().name")==='中正路 收租帳戶' && w.eval("receivingAccount().id")!==w.eval(`receivingAccount('${P}').id`));
-  check('上方出現切換選單（兩棟）、店名換成中正路', !w.document.querySelector('#propSel').classList.contains('hidden') && w.document.querySelectorAll('#propSel option').length===2 && txt(w,'#brandName')==='中正路');
+  check('左上角選單有兩棟、選中正路', !w.document.querySelector('#propSel').classList.contains('hidden') && w.document.querySelectorAll('#propSel option').length===2 && selTxt()==='中正路');
   check('新的一棟：沒有房客、設定是預設值', !html(w,'tenant').includes('王小明') && w.eval("settingsOf().billTypes.join()")===w.eval("DEFAULT_SETTINGS.billTypes.join()") && w.eval("roomList().length")===4);
   w.eval(`chg('#propSel','${P}')`);
-  check('上方選單切回園後街', w.eval("curPid()")===P && txt(w,'#brandName')==='園後街' && html(w,'tenant').includes('王小明'));
+  check('上方選單切回園後街', w.eval("curPid()")===P && selTxt()==='園後街' && html(w,'tenant').includes('王小明'));
   w.eval(`chg('#propSel','${P2}')`);
   await w.eval('flushSave()');
   const w7=await boot(S, dump(w));
@@ -218,8 +220,8 @@ const PREV=process.argv[2];
   check('改地址', w.eval("currentProperty().address")==='園後街 9 號');
   // 刪除沒資料的物件
   w.eval(`currentPropertyId='${P2}'; settingsView='system'; render(); click('[data-act="deleteProperty"][data-id="${P2}"]')`);
-  check('刪除中正路：房間一起刪、回到園後街、切換選單不見', w.eval("data.properties.length")===1 && !w.eval(`data.rooms.some(r=>r.propertyId==='${P2}')`) && w.eval("curPid()")===P
-    && w.document.querySelector('#propSel').classList.contains('hidden') && !w.eval(`'${P2}' in data.propertySettings`));
+  check('刪除中正路：房間一起刪、回到園後街、選單剩一棟', w.eval("data.properties.length")===1 && !w.eval(`data.rooms.some(r=>r.propertyId==='${P2}')`) && w.eval("curPid()")===P
+    && !w.document.querySelector('#propSel').classList.contains('hidden') && w.document.querySelectorAll('#propSel option').length===1 && !w.eval(`'${P2}' in data.propertySettings`));
   w.eval(`currentPage='settings'; settingsView='system'; render(); click('[data-act="deleteBankAccount"][data-id="${w.eval("data.bankAccounts.find(a=>a.name==='中正路 收租帳戶').id")}"]')`);
   check('沒用過的帳戶可以刪', !w.eval("data.bankAccounts.some(a=>a.name==='中正路 收租帳戶')"));
   check('唯讀時：房間、物件、帳戶的欄位和按鈕都算「會改資料」', w.eval("['[data-room-f]','[data-prop]','[data-baf]','#newRoomCode','[data-acct]'].every(s=>{ settingsView=s==='[data-baf]'?'system':'prop'; render(); const e=document.querySelector(s); return e && e.matches(WRITE_INPUTS); })")

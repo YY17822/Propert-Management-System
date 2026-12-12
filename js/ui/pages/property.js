@@ -22,13 +22,14 @@ function setCurrentProperty(pid){
 function loadCurrentProperty(){
   try{ const v = localStorage.getItem('ui:currentProperty'); if(v && propertyById(v)) currentPropertyId = v; }catch(e){}
 }
-// 上方列：店名顯示目前物件的名稱；有兩棟以上才出現切換選單
+// 上方列左上角：第一行是目前物件的下拉選單（只有一棟也顯示，6d）、第二行「套房管理」＝設定分頁
+//   還沒有物件（例如還沒登入）時，第一行只顯示文字
 function renderPropertySwitch(){
-  const name = $('#brandName'); if(name) name.textContent = (currentProperty() || {}).name || '園後街';
-  const sel = $('#propSel'); if(!sel) return;
-  const ps = (data && data.properties) || [];
-  sel.classList.toggle('hidden', ps.length < 2);
-  sel.innerHTML = ps.map(p => `<option value="${esc(p.id)}" ${p.id === curPid() ? 'selected' : ''}>🏠 ${esc(p.name || p.id)}</option>`).join('');
+  const ps = (data && data.properties) || [], sel = $('#propSel'), name = $('#brandName');
+  if(name){ name.textContent = (currentProperty() || {}).name || '園後街'; name.classList.toggle('hidden', ps.length > 0); }
+  if(!sel) return;
+  sel.classList.toggle('hidden', !ps.length);
+  sel.innerHTML = ps.map(p => `<option value="${esc(p.id)}" ${p.id === curPid() ? 'selected' : ''}>${esc(p.name || p.id)}</option>`).join('');
 }
 
 // ---------- 查詢 ----------
