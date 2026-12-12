@@ -43,7 +43,9 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   check('金額欄是數字（千分位格式）', typeof wang[3]==='number' && wb.getWorksheet('帳款總覽').getColumn(4).numFmt==='#,##0');
 
   console.log('\n【從備份還原】');
-  const jsonText=await readBlob(downloads[0],'readAsText'), backupTables=JSON.stringify(JSON.parse(jsonText).tables);
+  // 5c 起備份還有刪掉的資料（deleted_at）、異動紀錄：跟 data 比的時候只看還在的資料
+  const aliveOf=tb=>Object.fromEntries(Object.entries(tb).filter(([t])=>t!=='audit_log').map(([t,rows])=>[t,rows.filter(r=>!r.deleted_at)]));
+  const jsonText=await readBlob(downloads[0],'readAsText'), backupTables=JSON.stringify(aliveOf(JSON.parse(jsonText).tables));
   const restoreFrom=async(text,name='備份.json')=>{ w.eval('window.__f=null'); w.__f=new w.File([text],name,{type:'application/json'}); await w.eval('readRestoreFile(__f)'); };
   // 先把資料改亂：刪掉王小明的收款、新增一位房客、改設定
   w.eval("data.payments=data.payments.filter(p=>p.tenantId!=='s1'); data.tenants.push({id:'ZZ',name:'多出來的人'}); receivingAccount().bankName='改過'; save(); currentPage='settings'; render()");

@@ -1,4 +1,4 @@
-// 軟刪除、異動紀錄（第 5 階段 5a、5b）：node tests/audit.test.js [上一版的資料夾]
+// 軟刪除、異動紀錄、備份還原（第 5 階段 5a～5c）：node tests/audit.test.js [上一版的資料夾]
 //   1. 刪除＝同一筆加上 deleted_at 寫回去；重新開啟看不到、帳一樣；待存清單是空的
 //   2. 異動紀錄：新增、修改、刪除各記一筆（表、編號、誰、時間、修改前後）；應收明細不記；編號不重複
 //   3. 刪掉的編號又出現（重新加回來）→ 整筆蓋回去、不再是刪除；記「新增」
@@ -7,6 +7,7 @@
 //   6. 外鍵只看還在的資料：還在的資料指向刪掉的 → 當成損毀（跟以前真的刪掉一樣）；刪掉的資料本身不檢查
 //   7. 上一版存的資料 → 新版打開、刪除、再開：正常模式
 //   8. 畫面（5b）：全系統設定 → 異動紀錄（最新在前、修改列出欄位、一次 100 筆、依動作／資料／關鍵字篩選）、已刪除的資料；唯讀時也能看
+//   9. 備份、還原（5c）：備份 format 2 含刪掉的資料和異動紀錄；還原時目前有、備份沒有的標記刪除；刪除資料、異動紀錄合併不重複；上一版的備份照樣能還原
 const {JSDOM}=require('jsdom'); const serve=require('./serve'), path=require('path'), fs=require('fs');
 let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  ✘ ')+name, extra); if(!cond) ok=false; };
 const PREV=process.argv[2];
@@ -131,6 +132,45 @@ const PREV=process.argv[2];
   r8.eval("click=s=>document.querySelector(s).dispatchEvent(new MouseEvent('click',{bubbles:true})); closeModal(); currentPage='settings'; settingsView='system'; render()");
   r8.eval("click('[data-act=\"openAudit\"][data-v=\"deleted\"]')"); await new Promise(r=>setTimeout(r,50));
   check('唯讀時也能看（按鈕不會變灰）', r8.eval("StoreState.mode")==='readonly' && r8.document.querySelector('#modalBox').textContent.includes('已刪除的資料') && r8.document.querySelectorAll('#modalBox .audit-table > tbody > tr').length>0);
+
+  console.log('\n【9】備份新格式、還原（5c）');
+  w=await boot(); w.eval("loadSample()"); await w.eval('flushSave()');
+  const p9=w.eval("data.payments.find(p=>p.tenantId==='s2').id");
+  w.eval(`deletePayment('${p9}','s2')`); await w.eval('flushSave()');
+  const bk=JSON.parse(w.eval("JSON.stringify(buildBackup())"));
+  check('備份：format 2；有刪掉的收款（deleted_at）、異動紀錄（含那筆刪除）', bk.format===2 && bk.tables.payments.some(p=>p.id===p9&&p.deleted_at) && bk.tables.audit_log.some(a=>a.row_id===p9&&a.action==='delete'));
+  check('備份檢查通過（新格式也能還原）', w.eval(`checkBackup(${JSON.stringify(bk)})`)==='');
+  // 之後又改了：加一位房客、改一筆
+  w.eval("data.tenants.push({id:'ZZ',name:'還原後會刪掉的人',propertyId:curPid()}); data.notes[0].title='改過的標題'; save()"); await w.eval('flushSave()');
+  const auditBefore=audit(w).length, bkAudit=bk.tables.audit_log.length;
+  w.eval(`pendingRestore={ b:${JSON.stringify(bk)}, name:'備份.json' }; openRestoreConfirm()`);
+  check('確認視窗：說明目前有、備份沒有的會標記刪除，備份裡的刪除資料、異動紀錄會合併', /備份裡沒有的 \d+ 筆不會真的刪掉/.test(w.document.querySelector('#modalBox').textContent) && w.document.querySelector('#modalBox').textContent.includes('異動紀錄'));
+  await w.eval("doRestore()");
+  check('還原後：多出來的房客不見、標題回到備份的、刪掉的收款還是刪掉', !w.eval("data.tenants.some(t=>t.id==='ZZ')") && w.eval("data.notes[0].title")!=='改過的標題' && !w.eval(`data.payments.some(p=>p.id==='${p9}')`));
+  check('多出來的房客不是真的刪掉：表裡標記刪除', !!(table(w,'tenants').find(t=>t.id==='ZZ')||{}).deleted_at);
+  check('刪掉的收款：表裡還是刪除標記', !!(table(w,'payments').find(p=>p.id===p9)||{}).deleted_at);
+  const A9=audit(w);
+  const mine9=A9.filter(a=>!bk.tables.audit_log.some(b=>b.id===a.id)).slice(auditBefore-bkAudit);
+  check('異動紀錄：目前的＋備份的合併，不重複', new Set(A9.map(a=>a.id)).size===A9.length && bk.tables.audit_log.every(b=>A9.some(a=>a.id===b.id)) && A9.some(a=>a.row_id==='ZZ'&&a.action==='insert'));
+  check('還原本身也記在異動紀錄：多出來的房客「刪除」、標題「修改」（改回備份的）', mine9.some(a=>a.row_id==='ZZ'&&a.action==='delete') && mine9.some(a=>a.table_name==='notes'&&a.action==='update'&&a.before.title==='改過的標題'), JSON.stringify(mine9.map(a=>a.table_name+':'+a.action)));
+  r=await boot(S, dump(w));
+  check('重新開啟：正常模式、沒有待存的、已刪除的資料看得到那位房客', r.eval("StoreState.mode")==='normal' && r.eval("pendingCount()")===0
+    && await r.eval("loadDeletedRows().then(x=>x.some(d=>d.t==='tenants'&&d.row.id==='ZZ'))"));
+  w.eval(`pendingRestore={ b:${JSON.stringify(bk)}, name:'備份.json' }`); await w.eval("doRestore()");
+  check('同一份備份再還原一次：異動紀錄不會變多、資料一樣', audit(w).length===A9.length && !w.eval("data.tenants.some(t=>t.id==='ZZ')"));
+  const bk2=JSON.parse(w.eval("JSON.stringify(buildBackup())"));
+  check('再備份：刪掉的房客、收款都在備份裡（完整）', bk2.tables.tenants.some(t=>t.id==='ZZ'&&t.deleted_at) && bk2.tables.payments.some(p=>p.id===p9&&p.deleted_at));
+  if(PREV && fs.existsSync(path.join(PREV,'index.html'))){
+    const S0=await serve(path.resolve(PREV));
+    const o=await boot(S0); o.eval("loadSample(); data.tenants.find(t=>t.id==='s1').phone='0911-舊備份'"); await o.eval('flushSave()');
+    const oldBk=JSON.parse(o.eval("JSON.stringify(buildBackup())"));
+    check('（上一版的備份沒有 format）', oldBk.format===undefined);
+    w.eval(`pendingRestore={ b:${JSON.stringify(oldBk)}, name:'舊備份.json' }`); await w.eval("doRestore()");
+    check('上一版的備份照樣能還原；目前有、備份沒有的標記刪除', w.eval("StoreState.mode")==='normal' && w.eval("data.tenants.find(t=>t.id==='s1').phone")==='0911-舊備份' && !!(table(w,'tenants').find(t=>t.id==='ZZ')||{}).deleted_at);
+    const rr=await boot(S, dump(w));
+    check('重新開啟：正常模式', rr.eval("StoreState.mode")==='normal' && rr.eval("pendingCount()")===0);
+    S0.close();
+  }
 
   console.log(ok?'\n全部通過':'\n有失敗'); S.close();
   process.exitCode = ok ? 0 : 1;

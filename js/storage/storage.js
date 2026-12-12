@@ -182,6 +182,14 @@ const snapOf = tb => { const s = {}; Object.entries(tb).forEach(([t, rows]) => {
        這台瀏覽器只留最近 AUDIT_KEEP 筆（接資料庫後全部保留）；刪掉的資料本身一直留在原本的表（deleted_at），不受影響
    --------------------------------------------------------- */
 const AUDIT_SKIP = new Set(['charges', 'legacy_docs', 'audit_log']), AUDIT_KEEP = 5000;
+// 已存進去、data 裡沒有的部分（備份、還原用；第 5 階段 5c）：各表刪掉的那幾筆（表名 → Map(id → 整筆)）、異動紀錄
+const storeExtras = { deleted: {}, audit: [] };
+function resetExtras(tb){
+  storeExtras.deleted = {};
+  Object.entries(tb || {}).forEach(([t, rows]) => { if(t === 'audit_log' || !Array.isArray(rows)) return;
+    rows.forEach(r => { if(r && r.deleted_at) (storeExtras.deleted[t] = storeExtras.deleted[t] || new Map()).set(r.id, r); }); });
+  storeExtras.audit = Array.isArray(tb && tb.audit_log) ? tb.audit_log.slice() : [];
+}
 const hardDelete = t => t === 'legacy_docs' || !SCHEMA[t];
 // 異動紀錄的編號：隨機（不用時間，跨次開啟也不會重複；也不會動到其他資料用時間取的編號）
 const auditId = () => 'au' + ((typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2));
@@ -230,6 +238,7 @@ async function load(){
   }
   const tb = StoreState.loadedTables;
   confirmed = snapOf(tb);
+  resetExtras(tb);
   if(StoreState.broken.length) StoreState.mode = 'readonly';     // 有表讀不進來：唯讀，不存任何東西（避免把那張表覆蓋掉）
   notifyStore();
   const empty = !Object.values(tb).some(rows => rows.length);
@@ -301,12 +310,17 @@ function flushSave(start){
         const was = (t, id) => { const j = confirmed[t] && confirmed[t].get(id); return j ? JSON.parse(j) : null; };
         for(const o of ops.filter(o => o.op === 'remove')){
           if(hardDelete(o.t)) await storeAdapter.remove(o.t, o.ids, opts);
-          else await storeAdapter.upsert(o.t, o.ids.map(id => ({ ...was(o.t, id), deleted_at: at })), opts);   // 軟刪除：同一筆加上刪除時間
+          else{                                                                           // 軟刪除：同一筆加上刪除時間
+            const tombs = o.ids.map(id => ({ ...was(o.t, id), deleted_at: at }));
+            await storeAdapter.upsert(o.t, tombs, opts);
+            const m = storeExtras.deleted[o.t] = storeExtras.deleted[o.t] || new Map(); tombs.forEach(r => m.set(r.id, r));
+          }
           if(!AUDIT_SKIP.has(o.t) && SCHEMA[o.t]) o.ids.forEach(id => audit.push(auditRow(o.t, id, 'delete', was(o.t, id), null, at)));
           o.ids.forEach(id => confirmed[o.t] && confirmed[o.t].delete(id));
         }
         for(const o of ops.filter(o => o.op === 'upsert')){
           await storeAdapter.upsert(o.t, o.items.map(x => x.row), opts);
+          if(storeExtras.deleted[o.t]) o.items.forEach(x => storeExtras.deleted[o.t].delete(x.row.id));   // 刪掉的又加回來
           if(!AUDIT_SKIP.has(o.t) && SCHEMA[o.t]) o.items.forEach(x => { const b = was(o.t, x.row.id); audit.push(auditRow(o.t, x.row.id, b ? 'update' : 'insert', b, x.row, at)); });
           confirmed[o.t] = confirmed[o.t] || new Map();
           o.items.forEach(x => confirmed[o.t].set(x.row.id, x.json));
@@ -337,8 +351,9 @@ function flushSave(start){
 const retrySaveNow = () => { if(canWrite() && !StoreState.conflict) return flushSave(true); return Promise.resolve(); };
 // 異動紀錄：接在最後（實作有 append 就用，沒有就用 upsert）
 async function appendAudit(rows){
-  if(storeAdapter.append) return storeAdapter.append('audit_log', rows, AUDIT_KEEP);
-  return storeAdapter.upsert('audit_log', rows, {});
+  if(storeAdapter.append) await storeAdapter.append('audit_log', rows, AUDIT_KEEP);
+  else await storeAdapter.upsert('audit_log', rows, {});
+  storeExtras.audit = storeExtras.audit.concat(rows).slice(-AUDIT_KEEP);
 }
 // 讀異動紀錄（畫面用；不在 data 裡）
 async function loadAudit(){
@@ -358,10 +373,11 @@ async function replaceAllTables(tb){
   try{
     for(const t of names){
       const rows = tb[t] || [];
-      if(storeAdapter.replaceTable){ await storeAdapter.replaceTable(t, rows); confirmed[t] = new Map(rows.map(r => [r.id, JSON.stringify(r)])); continue; }
+      const alive = t === 'audit_log' ? null : new Map(rows.filter(r => !r.deleted_at).map(r => [r.id, JSON.stringify(r)]));   // 確定已存的：只記還在的（5c）
+      if(storeAdapter.replaceTable){ await storeAdapter.replaceTable(t, rows); if(alive) confirmed[t] = alive; continue; }
       const old = [...(confirmed[t] || new Map()).keys()];
       if(old.length){ await storeAdapter.remove(t, old, { force: true }); confirmed[t] = new Map(); }
-      if(rows.length){ await storeAdapter.upsert(t, rows, { force: true }); confirmed[t] = new Map(rows.map(r => [r.id, JSON.stringify(r)])); }
+      if(rows.length){ await storeAdapter.upsert(t, rows, { force: true }); if(alive) confirmed[t] = alive; }
     }
     StoreState.saveError = null; StoreState.conflict = null; StoreState.lastSavedAt = new Date();
   }catch(e){
@@ -372,11 +388,25 @@ async function replaceAllTables(tb){
 }
 
 // ---------- 備份：讀得到的資料＋讀不進來那幾張表的原始內容 ----------
+//   第 5 階段 5c 起（format 2）：tables 除了目前的資料，還有各表刪掉的那幾筆（deleted_at）、異動紀錄 audit_log → 一份完整的資料
+//   舊的備份（沒有 format）照樣可以還原（從備份還原會自動轉換）
+const BACKUP_FORMAT = 2;
+function backupTables(){
+  const tb = dataTables();
+  Object.entries(storeExtras.deleted).forEach(([t, m]) => {
+    if(!SCHEMA[t] || !m.size) return;
+    const alive = new Set((tb[t] || []).map(r => r.id));
+    tb[t] = [...(tb[t] || []), ...[...m.values()].filter(r => !alive.has(r.id))];   // 刪掉後還沒存進去就加回來的，以 data 為準
+  });
+  tb.audit_log = storeExtras.audit.slice();
+  return tb;
+}
 function buildBackup(){
   return {
-    app: '園後街套房管理', version: APP_VERSION, storage: CONFIG.storage, exportedAt: new Date().toISOString(),
-    note: StoreState.broken.length ? '有資料表讀不進來：tables 是讀得到的資料，broken 是讀不進來那幾張表的原始內容' : '目前畫面上的資料（含還沒存進去的修改）',
-    tables: StoreState.mode === 'readonly' || !data ? StoreState.loadedTables : dataTables(),
+    app: '園後街套房管理', format: BACKUP_FORMAT, version: APP_VERSION, storage: CONFIG.storage, exportedAt: new Date().toISOString(),
+    note: StoreState.broken.length ? '有資料表讀不進來：tables 是讀得到的資料，broken 是讀不進來那幾張表的原始內容'
+      : '目前畫面上的資料（含還沒存進去的修改）＋刪掉的資料（deleted_at）＋異動紀錄（audit_log）',
+    tables: StoreState.mode === 'readonly' || !data ? StoreState.loadedTables : backupTables(),
     broken: StoreState.broken.map(b => ({ table: b.table, label: b.label, error: b.error, raw: b.raw }))
   };
 }

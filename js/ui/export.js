@@ -114,7 +114,9 @@ async function exportExcel(){
 
 // ---------- 從備份還原 ----------
 //   選「匯出備份（JSON）」的檔案 → 檢查（跟開啟程式時同一套資料檢查）→ 列出備份和目前的筆數讓使用者確認
-//   → 用備份取代目前的資料、存檔（備份裡沒有的刪掉、不同的覆蓋）；舊版本的備份會照常做舊資料轉換
+//   → 用備份取代目前的資料、存檔（不同的覆蓋）；舊版本的備份會照常做舊資料轉換
+//   第 5 階段 5c 起：不真的刪資料。目前有、備份裡沒有的 → 標記刪除（在「已刪除的資料」查得到）；
+//     備份裡刪掉的、目前已經刪掉的都留著；異動紀錄兩邊合併（同一筆只留一次，依時間排）
 let pendingRestore = null;
 const RESTORE_TABLES = SCHEMA_TABLES.filter(t => !['members','audit_log','legacy_docs'].includes(t));
 // 能不能還原：唯讀（有資料讀不進來）時正是最需要還原的時候，可以；另一個分頁改過、跟其他裝置衝突時先處理那邊
@@ -162,7 +164,9 @@ function openRestoreConfirm(){
   const { b, name } = pendingRestore, brokenNow = new Set(StoreState.broken.map(x => x.table));
   // 筆數用新架構的資料表列出（舊格式的備份先轉換）
   const cur = dataTables(), bt = isV2Tables(Object.keys(b.tables)) ? b.tables : toTables(normalizeData(fromTablesV1(JSON.parse(JSON.stringify(b.tables)))));
-  const n = (tb, t) => (tb[t] || []).length;
+  const n = (tb, t) => (tb[t] || []).filter(r => !r.deleted_at).length;   // 只算還在的（刪掉的另外說明）
+  const gone = RESTORE_TABLES.reduce((a, t) => { const ids = new Set((bt[t] || []).filter(r => !r.deleted_at).map(r => r.id)); return a + (cur[t] || []).filter(r => !ids.has(r.id)).length; }, 0);
+  const bDeleted = RESTORE_TABLES.reduce((a, t) => a + (bt[t] || []).filter(r => r.deleted_at).length, 0), bAudit = (bt.audit_log || []).length;
   const rows = RESTORE_TABLES.filter(t => n(bt, t) || n(cur, t) || brokenNow.has(t)).map(t => {
     const bn = n(bt, t), cn = n(cur, t), bad = brokenNow.has(t);
     return `<tr><td>${esc(tableLabel(t))}</td><td class="num">${bn}</td><td class="num">${bad ? '<span class="warn">讀不進來</span>' : cn}</td>
@@ -180,12 +184,42 @@ function openRestoreConfirm(){
       <br>建議改用更早、完整的備份。</div>` : ''}
     ${b.version > APP_VERSION ? `<div class="warn small" style="margin-bottom:8px">⚠ 這份備份來自比較新的程式版本（v${esc(b.version)}，目前 v${APP_VERSION}），有些資料可能用不到。</div>` : ''}
     <div class="tbl-wrap"><table class="mtable"><thead><tr><th>資料</th><th class="num">備份</th><th class="num">目前</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="small" style="margin-top:8px;line-height:1.7">${gone ? `目前有、備份裡沒有的 ${gone} 筆不會真的刪掉：標記為刪除，之後在「設定 → 全系統設定 → 已刪除的資料」查得到。<br>` : ''}${bDeleted || bAudit ? `備份裡還有${bDeleted ? `已刪除的資料 ${bDeleted} 筆` : ''}${bDeleted && bAudit ? '、' : ''}${bAudit ? `異動紀錄 ${bAudit} 筆` : ''}，會跟目前的合併保留。` : ''}</div>
     <div class="small muted" style="margin-top:8px">上傳的合約書、照片不在備份裡：這台電腦原本就有的檔案照常可以打開，沒有的只剩清單。</div>
     <div class="form-actions">
       <button class="btn" data-act="closeModal">取消</button>
       <button class="btn" data-act="exportJson">⬇ 匯出目前的備份</button>
       <button class="btn danger" data-act="doRestore">確定還原</button>
     </div>`, true);
+}
+// 還原要寫進去的內容：tb＝備份轉換好的資料（都是還在的）
+//   各表再加上：備份裡刪掉的、目前已經刪掉的、目前有但備份沒有的（現在標記刪除）；同一個編號以還在的為準
+//   異動紀錄：目前的＋備份的，同一筆只留一次、依時間排；再加上這次還原造成的新增／修改／刪除（跟還原前比）；只留最近 AUDIT_KEEP 筆
+function restoreMerge(tb, bt){
+  const at = new Date().toISOString(), out = {}, v2 = isV2Tables(Object.keys(bt || {})), mine = [];
+  const names = new Set([...Object.keys(tb), ...Object.keys(storeExtras.deleted), ...Object.keys(confirmed)]);
+  names.forEach(t => {
+    if(t === 'audit_log') return;
+    const alive = tb[t] || [];
+    if(!SCHEMA[t] || t === 'legacy_docs'){ out[t] = alive; return; }   // 過渡用的、舊格式的表：照舊整張取代
+    const ids = new Set(alive.map(r => r.id)), tombs = new Map();
+    const add = r => { if(r && r.id != null && !ids.has(r.id) && !tombs.has(r.id)) tombs.set(r.id, r); };
+    if(v2) (bt[t] || []).forEach(r => { if(r && r.deleted_at) add(r); });
+    if(storeExtras.deleted[t]) storeExtras.deleted[t].forEach(add);
+    if(confirmed[t]) confirmed[t].forEach(j => add({ ...JSON.parse(j), deleted_at: at }));
+    out[t] = [...alive, ...tombs.values()];
+    if(!AUDIT_SKIP.has(t)){                                          // 這次還原造成的變動
+      const prev = confirmed[t] || new Map();
+      alive.forEach(r => { const j = prev.get(r.id), s = JSON.stringify(r);
+        if(!j) mine.push(auditRow(t, r.id, 'insert', null, r, at)); else if(j !== s) mine.push(auditRow(t, r.id, 'update', JSON.parse(j), r, at)); });
+      prev.forEach((j, id) => { if(!ids.has(id)) mine.push(auditRow(t, id, 'delete', JSON.parse(j), null, at)); });
+    }
+  });
+  const seen = new Set();
+  out.audit_log = [...storeExtras.audit, ...(v2 && Array.isArray(bt.audit_log) ? bt.audit_log : [])]
+    .filter(a => a && a.id && !seen.has(a.id) && seen.add(a.id))
+    .sort((a, b) => String(a.changed_at).localeCompare(String(b.changed_at))).concat(mine).slice(-AUDIT_KEEP);
+  return out;
 }
 async function doRestore(){
   if(!pendingRestore) return;
@@ -198,6 +232,7 @@ async function doRestore(){
   let tb = toTables(d);
   // 不完整的備份：缺了的表是空的，其他表指向它的編號清掉（必填的整筆拿掉），不然存了會被判定損毀
   if(missing.length){ tb = dropDangling(tb); d = normalizeData(fromTables(JSON.parse(JSON.stringify(tb)))); tb = toTables(d); }
+  tb = restoreMerge(tb, b.tables);               // 加上刪掉的資料、合併異動紀錄（5c）
   const problems = validateAll(tb);              // 寫進去之前再檢查一次：存了會被判定損毀的，就不要存（避免把自己鎖進唯讀）
   if(problems.length){ alert(`這份備份轉換後的資料不正確，沒有還原（目前的資料沒有被修改）：\n\n${problems.slice(0, 3).join('\n')}`); return; }
   pendingRestore = null;

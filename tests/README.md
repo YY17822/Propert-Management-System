@@ -312,3 +312,9 @@ node tests/audit.test.js [上一版的資料夾]
 ## 第 5 階段 5a 起的測試調整
 - storage.test.js：刪一筆收款 → 那一筆（＋沖帳）是 upsert（加上 deleted_at），不是 remove
 - 資料表的 audit_log 不再從 data 寫出（toTables 沒有這張表），存檔時另外接在最後
+
+## 第 5 階段 5c 起：備份新格式、還原不真的刪資料
+- 備份（format 2）的 tables 多了各表刪掉的那幾筆（deleted_at）和 audit_log；舊備份（沒有 format）照樣能還原
+- 還原：目前有、備份沒有的 → 標記刪除；備份裡、目前已經刪掉的都留著；異動紀錄兩邊合併不重複，再加上這次還原造成的新增／修改／刪除
+- export.test.js：拿備份跟 data 比時只看還在的資料（aliveOf）
+- audit.test.js【9】：備份內容、確認視窗、還原結果、還原本身的異動紀錄、同一份再還原一次不變、上一版的備份
