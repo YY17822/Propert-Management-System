@@ -348,3 +348,8 @@ window.appReady = (async () => {
   if(!Auth.currentUser()){ renderLogin(); return; }   // 需要登入、還沒登入 → 登入畫面
   await startApp();
 })();
+
+// PWA（第 6 階段 6d）：註冊 service worker（sw.js），手機才能「加到主畫面」
+//   只在正式網址（https，例如 GitHub Pages）註冊；自己電腦開發（localhost、直接開檔案）不用，免得看到存著的檔案
+if(typeof navigator !== 'undefined' && 'serviceWorker' in navigator && location.protocol === 'https:')
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(e => console.warn('service worker 註冊失敗', e)));

@@ -1,0 +1,16 @@
+{
+  "name": "園後街套房管理",
+  "short_name": "套房管理",
+  "description": "園後街套房的房客、合約、收付款、抄表與帳務管理",
+  "lang": "zh-Hant",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4eee4",
+  "theme_color": "#e8dcc9",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

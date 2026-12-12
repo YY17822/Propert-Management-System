@@ -375,3 +375,9 @@ node tests/audit.test.js [上一版的資料夾]
 - 只有資料庫版：超過設定的天數（預設 7 天）沒有下載備份，上方出現黃色提醒（「下載備份」「明天再提醒」）。只有物件、房間的空殼不提醒；唯讀、暫停、衝突時不提醒。
 - 上次下載備份的時間記在全系統設定（app_settings.last_backup_at，哪台裝置下載都算）；提醒天數 app_settings.backup_remind_days（3／7／14／30 天、不提醒），在設定 → 全系統設定 → 備份與匯出。「明天再提醒」只記在這台裝置（localStorage `ui:backupSnooze`）。
 - 下載備份（上方提醒、設定頁、讀取失敗的說明都算）就記下時間；schema.sql 要重新執行（app_settings 多兩個欄位）。本機版畫面不變。
+
+## 第 6 階段 6d-4：PWA（pwa.test.js）
+- 新增 `manifest.webmanifest`（名稱「園後街套房管理」、主畫面上叫「套房管理」、全螢幕、暖沙色）、`icons/`（暖沙色底＋赤陶色房子：192、512、可裁切 512、iPhone 180、分頁 32、原始 icon.svg）、`sw.js`。
+- index.html 連到 manifest 和圖示、加 theme-color 和 iPhone 的設定；標題拿掉 Demo2。app.js 只在 https（GitHub Pages）註冊 sw.js，自己電腦開發不註冊。
+- sw.js：只管自己網站的檔案，Supabase（資料、登入、Storage）和寫入都不碰。一律先上網拿最新的（`cache: 'no-cache'`，每次跟伺服器確認，不會卡在舊版程式），拿到存一份；沒網路時用存著的（網址帶 ?auth=… 也找得到）。啟用時清掉舊版快取。
+- pwa.test.js：manifest 欄位、圖示尺寸、index.html 的連結都在、只在 https 註冊；用假的 fetch／caches 跑 sw.js 測上面的行為。
