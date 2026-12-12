@@ -115,5 +115,5 @@ const ok = (c, m) => { if(c) pass++; else { fail++; console.log('✗', m); } };
   ok(js.length === 0, 'JS 錯誤：' + js.slice(0, 2).join(' / '));
   console.log(`sbauth.test：${pass} 項通過${fail ? `，${fail} 項失敗` : ''}`);
   if(fail) process.exitCode = 1;
-  S.close();
+  S.close(); process.exit(process.exitCode || 0);   // 頁面上有定時檢查（每 30 秒），不關掉不會結束
 })();

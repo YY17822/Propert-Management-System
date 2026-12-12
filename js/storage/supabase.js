@@ -8,12 +8,19 @@
      ・刪除：資料庫不讓程式真的刪（只有 legacy_docs 可以），其他表改成標記 deleted_at
      ・異動紀錄：資料庫自己記（trigger），程式寫的不送（serverAudit）
      ・讀回來的每一筆整理成跟本機存的一樣：拿掉空的欄位、資料庫自己加的欄位（seq、建立者…），時間統一格式
-   還沒做：別的裝置改了資料時通知這邊（目前是各自存自己改的那幾筆，同一筆後存的蓋掉先存的）
+   別的裝置（或分頁）同時在用：
+     ・別處改了就暫停：資料庫的變動記錄（change_log）記下每次寫入是哪個分頁（SB_CLIENT_ID）；
+       切回這個視窗、每 30 秒看一次，有別的分頁寫過 → 通知儲存層暫停（畫面請使用者重新整理）
+       沒有分頁識別的（例如在 SQL Editor 直接改）不算：靠下面的存檔前檢查保護
+     ・存檔前檢查：記住每一筆「這台上次看到的內容」（known）；寫入前先讀資料庫現在的內容，
+       別處改過、而且跟這次要寫的不一樣 → 不寫，丟出衝突（畫面讓使用者選「重新載入」或「用我的覆蓋」）
+       一模一樣的不算衝突（例如兩邊依同樣的資料算出同樣的應收）；兩邊都刪掉的也不算
    ========================================================= */
 const SB_PAGE = 1000, SB_CHUNK = 500, SB_ID_CHUNK = 200;
 const SB_SERVER_COLS = ['seq', 'created_by', 'updated_by'];          // 資料庫自己填的
 const SB_KEEP_TIMES = new Set(['notes']);
-const SB_READ_ONLY = new Set(['audit_log', 'members']);           // 程式只能讀：異動紀錄由資料庫記、使用者名單在 Supabase 後台管理（寫了會被拒絕，所以不送）                              // 這些表的 created_at／updated_at 是資料本身（筆記的建立、修改日）
+const SB_READ_ONLY = new Set(['audit_log', 'members']);
+const SB_WATCH_MS = 30000;           // 程式只能讀：異動紀錄由資料庫記、使用者名單在 Supabase 後台管理（寫了會被拒絕，所以不送）                              // 這些表的 created_at／updated_at 是資料本身（筆記的建立、修改日）
 
 function sbFail(error, t, what){
   const e = new Error(`${tableLabel(t)}${what}失敗：${sbErrorText(error)}`);
@@ -23,6 +30,9 @@ function sbFail(error, t, what){
 
 STORAGE_ADAPTERS.supabase = {
   serverAudit: true,
+  known: {},                                         // 表名 → Map(id → 這台上次看到的內容（rowJson）)：存檔前檢查用
+  lastSeen: null,                                    // 看過的變動記錄到哪一筆（null＝變動記錄不能用，例如還沒重新執行 schema.sql）
+  watchTimer: null,
   async init(){
     const { data: { session } } = await sbClient().auth.getSession();
     if(!session) throw new Error('還沒登入 Supabase');
@@ -30,6 +40,12 @@ STORAGE_ADAPTERS.supabase = {
   // 開啟時：全部的表同時開始讀（一張一張讀要等 28 次來回），loadTable 再拿各自的結果
   prefetch: null,
   async listTables(){
+    this.known = {};
+    // 先記下變動記錄到哪一筆，再讀資料：讀的時候別處寫的，之後會被發現（反過來就可能漏掉）
+    try{
+      const { data, error } = await sbClient().from('change_log').select('id').order('id', { ascending: false }).limit(1);
+      this.lastSeen = error ? null : ((data && data[0] && data[0].id) || 0);
+    }catch(e){ this.lastSeen = null; }
     this.prefetch = {};
     SCHEMA_TABLES.forEach(t => { const p = this.fetchAll(t); p.catch(() => {}); this.prefetch[t] = p; });
     return SCHEMA_TABLES.slice();
@@ -64,18 +80,47 @@ STORAGE_ADAPTERS.supabase = {
   async loadTable(t){
     const p = this.prefetch && this.prefetch[t];
     if(p) delete this.prefetch[t];                   // 只用一次：之後再讀（例如異動紀錄畫面）就重新讀最新的
-    return (await (p || this.fetchAll(t))).map(r => this.clean(t, r));
+    const rows = (await (p || this.fetchAll(t))).map(r => this.clean(t, r));
+    if(!SB_READ_ONLY.has(t)) this.known[t] = new Map(rows.map(r => [r.id, rowJson(r)]));
+    return rows;
+  },
+  remember(t, rows){ const m = this.known[t] = this.known[t] || new Map(); rows.forEach(r => m.set(r.id, rowJson(this.clean(t, r)))); },
+  // 存檔前檢查：別處改過、而且跟這次要寫的不一樣的那幾筆
+  async conflicts(t, rows){
+    const mine = this.known[t] || new Map(), ids = rows.map(r => r.id), now = new Map();
+    for(let i = 0; i < ids.length; i += SB_ID_CHUNK){
+      const { data, error } = await sbClient().from(t).select('*').in('id', ids.slice(i, i + SB_ID_CHUNK));
+      if(error) throw sbFail(error, t, '讀取');
+      (data || []).forEach(r => now.set(r.id, this.clean(t, r)));
+    }
+    return rows.filter(r => {
+      const cur = now.get(r.id);
+      if(!cur) return false;                                         // 資料庫還沒有：新的
+      const j = rowJson(cur);
+      if(j === mine.get(r.id)) return false;                         // 這台上次看到之後沒人改過
+      if(j === rowJson(r)) return false;                             // 別處改成一樣的內容
+      if(r.deleted_at && cur.deleted_at) return false;               // 兩邊都刪掉了
+      return true;
+    }).map(r => r.id);
   },
   async rawTable(t){ try{ return JSON.stringify(await this.fetchAll(t)); }catch(e){ return null; } },
   // 新增或整筆覆蓋：跟本機一樣，這一筆沒有的欄位會被清空
-  async upsert(t, rows){
+  async upsert(t, rows, opts){
     if(SB_READ_ONLY.has(t) || !rows.length) return;
+    if(!(opts && opts.force)){
+      const bad = await this.conflicts(t, rows);
+      if(bad.length){
+        const e = new Error(`${tableLabel(t)}有 ${bad.length} 筆在別的裝置被修改過`);
+        e.conflict = { table: t, ids: bad }; throw e;
+      }
+    }
     // 每一筆都給齊所有欄位（沒有的給 null）：程式庫只更新「有出現的欄位」，清空的欄位（例如刪掉備註）不給就不會被清掉
     const keys = Object.keys(columnsOf(t) || {}).filter(k => !SB_SERVER_COLS.includes(k));
     const clean = rows.map(r => { const o = {}; keys.forEach(k => { o[k] = r[k] === undefined ? null : r[k]; }); return o; });
     for(let i = 0; i < clean.length; i += SB_CHUNK){
-      const { error } = await sbClient().from(t).upsert(clean.slice(i, i + SB_CHUNK), { onConflict: 'id', defaultToNull: true });
+      const { data, error } = await sbClient().from(t).upsert(clean.slice(i, i + SB_CHUNK), { onConflict: 'id', defaultToNull: true }).select('*');
       if(error) throw sbFail(error, t, '存檔');
+      this.remember(t, data || []);                  // 存進去的樣子（資料庫補上的欄位也算）＝這台最新看到的
     }
   },
   // 刪除：legacy_docs 真的刪；其他表標記刪除時間（資料庫不讓程式真的刪）
@@ -84,9 +129,36 @@ STORAGE_ADAPTERS.supabase = {
     const at = new Date().toISOString();
     for(let i = 0; i < ids.length; i += SB_ID_CHUNK){
       const part = ids.slice(i, i + SB_ID_CHUNK), q = sbClient().from(t);
-      const { error } = t === 'legacy_docs' ? await q.delete().in('id', part) : await q.update({ deleted_at: at }).in('id', part);
+      const { data, error } = t === 'legacy_docs' ? await q.delete().in('id', part) : await q.update({ deleted_at: at }).in('id', part).select('*');
       if(error) throw sbFail(error, t, '刪除');
+      if(t !== 'legacy_docs') this.remember(t, data || []);
     }
+  },
+
+  // 別處改了資料：切回這個視窗時、每 30 秒看一次變動記錄
+  async checkChanges(){
+    if(this.lastSeen == null) return false;
+    let foreign = false;
+    for(let page = 0; page < 20; page++){
+      const { data, error } = await sbClient().from('change_log').select('id, client').gt('id', this.lastSeen).order('id', { ascending: true }).limit(200);
+      if(error || !data || !data.length) break;
+      this.lastSeen = data[data.length - 1].id;
+      if(data.some(r => r.client && r.client !== SB_CLIENT_ID)) foreign = true;
+      if(data.length < 200) break;
+    }
+    return foreign;
+  },
+  onExternalChange(cb){
+    clearInterval(this.watchTimer);
+    const check = () => { if(document.visibilityState === 'hidden') return;
+      this.checkChanges().then(f => { if(f) cb('change_log'); }).catch(() => {}); };
+    this.watchTimer = setInterval(check, SB_WATCH_MS);
+    if(!this.watching){                              // 只加一次（重新登入會再呼叫）
+      this.watching = true;
+      document.addEventListener('visibilitychange', () => this._check && this._check());
+      window.addEventListener('focus', () => this._check && this._check());
+    }
+    this._check = check;
   },
 
   // 上傳的檔案：Supabase Storage

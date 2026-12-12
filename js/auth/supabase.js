@@ -8,6 +8,8 @@
    需要：index.html 先載入 js/vendor/supabase.js（官方程式庫），config.js 的 CONFIG.supabase
    ========================================================= */
 let _sbClient = null;
+// 這個分頁的識別：每次連線都帶著（X-Client-Info 的 suite=…），資料庫的變動記錄靠它分辨「是不是別的裝置／分頁寫的」
+const SB_CLIENT_ID = ((typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36)).replace(/[^A-Za-z0-9_-]/g, '');
 function sbClient(){
   if(_sbClient) return _sbClient;
   const c = CONFIG.supabase || {};
@@ -15,7 +17,8 @@ function sbClient(){
   if(!c.url || !c.key) throw new Error('config.js 還沒設定 Supabase 的網址和金鑰');
   _sbClient = supabase.createClient(c.url, c.key, {
     db: { schema: c.schema },
-    auth: { persistSession: true, autoRefreshToken: true, storageKey: 'suite-auth' }
+    auth: { persistSession: true, autoRefreshToken: true, storageKey: 'suite-auth' },
+    global: { clientInfo: { suite: SB_CLIENT_ID } }
   });
   return _sbClient;
 }

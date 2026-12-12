@@ -30,6 +30,8 @@ ok(/grant select on rental_management\.audit_log to authenticated;/.test(text), 
 ok(/grant select on rental_management\.members to authenticated;/.test(text), '使用者名單程式只能讀');
 ok(!text.includes('create trigger audit after insert or update or delete on rental_management.charges'), '應收不記異動（跟本機一樣）');
 ok(text.includes('rooms_code_uq'), '同一棟房號不能重複');
+ok(/create table if not exists rental_management\.change_log/.test(text) && /grant select on rental_management\.change_log to authenticated;/.test(text), '變動記錄：程式只能讀');
+for(const t of Object.keys(SCHEMA)) ok(text.includes(`create trigger change_log after insert or update or delete on rental_management.${t} for each statement`) === (t !== 'audit_log'), `${t}：變動記錄`);
 
 console.log(`sql.test：${pass} 項通過${fail ? `，${fail} 項失敗` : ''}`);
 if(fail) process.exitCode = 1;

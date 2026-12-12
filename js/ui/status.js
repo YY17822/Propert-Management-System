@@ -24,10 +24,12 @@ const writeBlocked = () => !canWrite() || !!StoreState.conflict;
 const brokenLabels = () => StoreState.broken.map(b => b.label).join('、');
 
 // ---------- 唯讀：把會改資料的按鈕、欄位變灰 ----------
+// 「別的地方」：本機＝另一個分頁；資料庫＝別的裝置（或這台的另一個分頁）
+const elsewhere = () => CONFIG.storage === 'local' ? '另一個分頁' : '別的裝置（或另一個分頁）';
 function applyReadOnly(root){
   root = root || document;
   const off = writeBlocked();
-  const tip = StoreState.mode === 'paused' ? '資料在另一個分頁被修改過，請重新整理再繼續' : '唯讀模式：目前只能查看，不能修改';
+  const tip = StoreState.mode === 'paused' ? `資料在${elsewhere()}被修改過，請重新整理再繼續` : '唯讀模式：目前只能查看，不能修改';
   root.querySelectorAll('[data-act]').forEach(el => {
     if(!WRITE_ACTS.has(el.dataset.act)) return;
     if(off){ el.disabled = true; el.classList.add('ro-off'); el.title = tip; }
@@ -43,7 +45,7 @@ const blockedInput = el => writeBlocked() && el.matches && el.matches(WRITE_INPU
 function statusChip(){
   const n = data ? pendingCount() : 0;
   if(StoreState.mode === 'readonly') return ['ro', '🔒 唯讀', '有資料讀不進來，目前只能查看'];
-  if(StoreState.mode === 'paused')   return ['bad', '⏸ 已暫停', '資料在另一個分頁被修改過'];
+  if(StoreState.mode === 'paused')   return ['bad', '⏸ 已暫停', `資料在${elsewhere()}被修改過`];
   if(StoreState.conflict)            return ['bad', '⚠ 有衝突', '有資料被其他裝置修改過'];
   if(StoreState.saveError)           return ['bad', `⚠ ${n} 筆沒存`, '存檔失敗，自動重試中'];
   if(StoreState.saving || n)         return ['', '儲存中…', ''];
@@ -90,11 +92,11 @@ function bannerNotices(){
   if(StoreState.mode === 'readonly') out.push(loadErrorNotice(false));
   if(StoreState.mode === 'paused'){
     const n = data ? pendingCount() : 0;
-    out.push({ level: 'bad', what: '這份資料在另一個分頁被修改過，請重新整理再繼續',
+    out.push({ level: 'bad', what: `這份資料在${elsewhere()}被修改過，請重新整理再繼續`,
       affected: '全部資料：這個分頁顯示的可能是舊的內容。',
-      safety: '另一個分頁的修改已經存好了。為了避免互相覆蓋，這個分頁已暫停存檔，也不能修改。'
+      safety: `${elsewhere()}的修改已經存好了。為了避免互相覆蓋，這個分頁已暫停存檔，也不能修改。`
         + (n ? `<br><b class="warn">這個分頁還有 ${n} 筆修改沒存（${esc(pendingTablesText())}），重新整理後會不見；需要的話先下載備份。</b>` : ''),
-      todo: '按「重新整理」載入最新資料再繼續。之後請只開一個分頁使用。',
+      todo: CONFIG.storage === 'local' ? '按「重新整理」載入最新資料再繼續。之後請只開一個分頁使用。' : '按「重新整理」載入最新資料再繼續。',
       actions: n ? [['reloadPage', '重新整理', true], ['backup', '下載備份']] : [['reloadPage', '重新整理', true]] });
   }
   if(StoreState.conflict){

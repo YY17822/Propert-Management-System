@@ -29,7 +29,8 @@ window.supabase = { createClient(url, key, opts){
       if(d.type === 'enum' && !d.opts.includes(v)) return 'violates check constraint ' + t + '_' + k + '_check';
       if(d.type === 'ref' && d.to !== 'members' && !T(d.to).some(x => x.id === v)) return 'insert or update on table "' + t + '" violates foreign key constraint ' + t + '_' + k + '_fkey'; }
     return ''; };
-  const write = (t, rows) => { DB.calls.push(['upsert', t, rows.length]);
+  const log = (t, client) => DB.noChangeLog || T('change_log').push({ id: ++DB.logSeq, table_name: t, client: client || null });
+  const write = (t, rows, client) => { DB.calls.push(['upsert', t, rows.length]);
     if(t === 'audit_log' || t === 'members') return { error: { code: '42501', message: 'permission denied for table ' + t } };
     for(const r0 of J(rows)){
       const r = { ...r0 }, i = T(t).findIndex(x => x.id === r.id), old = i >= 0 ? T(t)[i] : null;
@@ -43,6 +44,7 @@ window.supabase = { createClient(url, key, opts){
       else if(old.deleted_at && !r.deleted_at) audit(t, 'insert', null, r);
       else if(!same(old, r)) audit(t, 'update', old, r);
     }
+    log(t, client);
     return { error: null }; };
   const thenable = f => ({ then(res, rej){ return Promise.resolve().then(f).then(res, rej); } });
   return {
@@ -52,26 +54,44 @@ window.supabase = { createClient(url, key, opts){
       async signInWithPassword(){ return { data: {}, error: { message: 'Invalid login credentials' } }; },
       async signOut(){ DB.session = null; return { error: null }; }
     },
-    from(t){ return {
-      select(){ const q = { _from: 0, _to: 1e9, _eq: null,
-        order(){ return q; }, range(a, b){ q._from = a; q._to = b; return q; },
-        eq(c, v){ q._eq = [c, v]; return q; },
+    from(t){
+      // 查詢：select(...).in/eq/gt/order/limit/range，upsert(...).select()，update(...).in(...).select()，delete().in(...)
+      const q = { _f: [], _order: null, _asc: true, _lim: null, _from: 0, _to: 1e9, _sel: null,
+        in(c, ids){ q._f.push(r => ids.includes(r[c])); return q; }, eq(c, v){ q._f.push(r => r[c] === v); return q; },
+        gt(c, v){ q._f.push(r => r[c] > v); return q; },
+        order(c, o){ q._order = c; q._asc = !(o && o.ascending === false); return q; }, limit(n){ q._lim = n; return q; },
+        range(a, b){ q._from = a; q._to = b; return q; },
+        select(){ q._sel = true; return q; },
         then(res, rej){ DB.inflight = (DB.inflight || 0) + 1; DB.maxInflight = Math.max(DB.maxInflight || 0, DB.inflight);   // 同時有幾個在讀
-          return new Promise(r => setTimeout(r, 3)).then(() => { DB.inflight--;
-          DB.calls.push(['select', t]);
-          let rows = T(t).slice().sort((a, b) => a.seq - b.seq);
-          if(q._eq) rows = rows.filter(r => r[q._eq[0]] === q._eq[1]);
+          return new Promise(r => setTimeout(r, 3)).then(() => { DB.inflight--; return q._run(); }).then(res, rej); },
+        _rows(){ let rows = T(t).slice().sort((a, b) => (q._order === 'id' ? 0 : a.seq - b.seq) || (a.id > b.id ? 1 : -1));
+          if(q._order === 'id') rows.sort((a, b) => (a.id - b.id) * (q._asc ? 1 : -1));
+          q._f.forEach(f => { rows = rows.filter(f); });
           rows = rows.slice(q._from, Math.min(q._to + 1, q._from + 1000));      // PostgREST 每次最多 1000 筆
-          return { data: rows.map(r => out(t, r)), error: null }; }).then(res, rej); } };
-        return q; },
-      upsert(rows, o){ return thenable(() => { if(!o || o.onConflict !== 'id') return { error: { message: 'no onConflict' } }; return write(t, rows); }); },
-      update(patch){ return { in(c, ids){ return thenable(() => { DB.calls.push(['update', t, ids.length]);
-        if(t === 'audit_log' || t === 'members') return { error: { code: '42501', message: 'permission denied for table ' + t } };
-        return write(t, T(t).filter(r => ids.includes(r.id)).map(r => ({ ...r, ...patch }))); }); } }; },
-      delete(){ return { in(c, ids){ return thenable(() => { DB.calls.push(['delete', t, ids.length]);
-        if(t !== 'legacy_docs') return { error: { code: '42501', message: 'permission denied for table ' + t } };
-        DB.tables[t] = T(t).filter(r => !ids.includes(r.id)); return { error: null }; }); } }; }
-    }; },
+          if(q._lim != null) rows = rows.slice(0, q._lim);
+          return rows; },
+        _run(){
+          if(q._op === 'upsert'){ if(!q._o || q._o.onConflict !== 'id') return { error: { message: 'no onConflict' } };
+            const r = write(t, q._rows0, q._client); return r.error ? r : { data: q._sel ? q._rows0.map(x => out(t, T(t).find(y => y.id === x.id))) : null, error: null }; }
+          if(q._op === 'update'){ DB.calls.push(['update', t]);
+            if(t === 'audit_log' || t === 'members') return { error: { code: '42501', message: 'permission denied for table ' + t } };
+            const hit = q._rows(); const r = write(t, hit.map(x => ({ ...x, ...q._patch })), q._client);
+            return r.error ? r : { data: q._sel ? hit.map(x => out(t, T(t).find(y => y.id === x.id))) : null, error: null }; }
+          if(q._op === 'delete'){ DB.calls.push(['delete', t]);
+            if(t !== 'legacy_docs') return { error: { code: '42501', message: 'permission denied for table ' + t } };
+            const gone = new Set(q._rows().map(r => r.id)); DB.tables[t] = T(t).filter(r => !gone.has(r.id)); log(t, q._client); return { error: null }; }
+          DB.calls.push(['select', t]);
+          if(t === 'change_log' && DB.noChangeLog) return { data: null, error: { code: 'PGRST205', message: "Could not find the table 'rental_management.change_log'" } };
+          return { data: q._rows().map(r => t === 'change_log' ? J(r) : out(t, r)), error: null }; }
+      };
+      const client = opts.global && opts.global.clientInfo && opts.global.clientInfo.suite;
+      return {
+        select(){ return q; },
+        upsert(rows, o){ Object.assign(q, { _op: 'upsert', _rows0: J(rows), _o: o, _client: client }); return q; },
+        update(patch){ Object.assign(q, { _op: 'update', _patch: patch, _client: client }); return q; },
+        delete(){ Object.assign(q, { _op: 'delete', _client: client }); return q; }
+      };
+    },
     storage: { from(b){ DB.bucket = b; return {
       async upload(id, blob, o){ DB.files[id] = blob; DB.calls.push(['upload', id, o && o.upsert]); return { data: { path: id }, error: null }; },
       async download(id){ return id in DB.files ? { data: DB.files[id], error: null } : { data: null, error: { message: 'Object not found', statusCode: '404' } }; },
@@ -82,7 +102,7 @@ window.supabase = { createClient(url, key, opts){
 const { JSDOM, VirtualConsole } = require('jsdom'); const serve = require('./serve');
 let pass = 0, fail = 0;
 const ok = (c, m) => { if(c) pass++; else { fail++; console.log('✗', m); } };
-const DB = { tables: { members: [{ id: 'm1', seq: 1, user_id: 'u1', display_name: '楊先生', email: 'a@b.c', active: true }] }, seq: 1, files: {}, calls: [],
+const DB = { tables: { members: [{ id: 'm1', seq: 1, user_id: 'u1', display_name: '楊先生', email: 'a@b.c', active: true }], change_log: [] }, seq: 1, logSeq: 0, files: {}, calls: [],
   uid: 'u1', session: { user: { id: 'u1', email: 'a@b.c' } } };
 (async () => {
   const S = await serve(TMP), errs = [], alerts = [];
@@ -191,7 +211,7 @@ const snap = w => JSON.parse(w.eval(`JSON.stringify(Object.fromEntries(Object.en
 
   // 【10】連不到／被拒絕：顯示原因、自動重試，資料不會不見
   w.eval(`data.tenants[0].note = '測試失敗'`);
-  w.eval(`(() => { const c = sbClient(), f = window.__origFrom = c.from; c.from = t => { const q = f.call(c, t); q.upsert = () => Promise.resolve({ error: { message: 'Failed to fetch' } }); return q; }; })()`);
+  w.eval(`(() => { const c = sbClient(), f = window.__origFrom = c.from; c.from = t => { const q = f.call(c, t); q.upsert = () => ({ select: () => Promise.resolve({ error: { message: 'Failed to fetch' } }) }); return q; }; })()`);
   w.eval('save()'); await w.eval('flushSave()');
   ok(/連不到資料庫/.test(w.eval('StoreState.saveError && StoreState.saveError.message') || ''), '【10】顯示原因：' + w.eval('StoreState.saveError && StoreState.saveError.message'));
   ok(w.eval('pendingCount()') > 0, '【10】修改還在待存清單');
@@ -199,6 +219,61 @@ const snap = w => JSON.parse(w.eval(`JSON.stringify(Object.fromEntries(Object.en
   await w.eval('retrySaveNow()');
   ok(!w.eval('StoreState.saveError') && w.eval('pendingCount()') === 0, '【10】恢復後存進去：' + w.eval('StoreState.saveError && StoreState.saveError.message'));
   ok(DB.tables.tenants.find(r => r.id === w.eval('data.tenants[0].id')).note === '測試失敗', '【10】資料庫是新的內容');
+
+  // 【12】兩台裝置（分頁）同時使用
+  const saveOf = async x => { x.eval('save()'); await x.eval('flushSave()'); };
+  const focus = async x => { x.dispatchEvent(new x.Event('focus')); await new Promise(r => setTimeout(r, 80)); };
+  const dbRow = (t, id) => DB.tables[t].find(r => r.id === id);
+  let A = await open(), B = await open();
+  ok(A.eval('SB_CLIENT_ID') !== B.eval('SB_CLIENT_ID'), '【12】每個分頁有自己的識別');
+  const k0 = A.eval('data.tenants[0].id');
+  A.eval(`data.tenants[0].note = 'A改的'`); await saveOf(A);
+  ok(DB.tables.change_log.slice(-1)[0].client === A.eval('SB_CLIENT_ID'), '【12】變動記錄記的是 A 的識別');
+  await focus(A);
+  ok(A.eval('StoreState.mode') === 'normal', '【12】自己存的不會讓自己暫停');
+  await focus(B);
+  ok(B.eval('StoreState.mode') === 'paused', '【12】A 改了 → B 切回視窗時暫停：' + B.eval('StoreState.mode'));
+  ok(/別的裝置/.test(B.eval('statusChip()[2]')), '【12】提示「別的裝置」：' + B.eval('statusChip()[2]'));
+  B.eval(`data.tenants[0].note = 'B想改'`); B.eval('save()'); await B.eval('flushSave()');
+  ok(dbRow('tenants', k0).note === 'A改的', '【12】暫停時 B 不會存');
+  // 存檔前檢查：還沒發現（沒切回視窗）就改了同一筆
+  let C = await open(); A = await open();
+  const k1 = A.eval('data.tenants[1].id');
+  A.eval(`data.tenants[1].phone = '0911-000-AAA'`); await saveOf(A);
+  C.eval(`data.tenants[1].phone = '0922-000-CCC'`); await saveOf(C);
+  ok(C.eval('StoreState.conflict && StoreState.conflict.table') === 'tenants' && C.eval('StoreState.conflict.ids.includes(' + JSON.stringify(k1) + ')'), '【12】同一筆被別處改過 → 衝突：' + JSON.stringify(C.eval('StoreState.conflict')));
+  ok(dbRow('tenants', k1).phone === '0911-000-AAA', '【12】衝突時不會蓋掉 A 的');
+  ok(/別的裝置/.test(C.eval('StoreState.conflict.error')), '【12】說明：' + C.eval('StoreState.conflict.error'));
+  await C.eval('resolveConflictOverwrite()');
+  ok(!C.eval('StoreState.conflict') && dbRow('tenants', k1).phone === '0922-000-CCC', '【12】選「用我的覆蓋」→ 存進去');
+  C.eval(`data.tenants[1].phone = '0922-000-CC2'`); await saveOf(C);
+  ok(!C.eval('StoreState.conflict') && dbRow('tenants', k1).phone === '0922-000-CC2', '【12】覆蓋之後再改：不會又說衝突');
+  // 改成一樣的內容、兩邊都刪掉、改不同筆：不算衝突
+  let D = await open(); A = await open();
+  A.eval(`data.tenants[2].note = '一樣'`); await saveOf(A);
+  D.eval(`data.tenants[2].note = '一樣'`); await saveOf(D);
+  ok(!D.eval('StoreState.conflict') && !D.eval('StoreState.saveError'), '【12】兩邊改成一樣：不算衝突');
+  let E = await open(); A = await open();
+  const pp = A.eval('data.payments[0].id');
+  A.eval(`data.payments = data.payments.filter(p => p.id !== '${pp}')`); await saveOf(A);
+  E.eval(`data.payments = data.payments.filter(p => p.id !== '${pp}')`); await saveOf(E);
+  ok(!E.eval('StoreState.conflict') && !E.eval('StoreState.saveError'), '【12】兩邊都刪同一筆：不算衝突：' + JSON.stringify(E.eval('StoreState.conflict')));
+  let G = await open(); A = await open();
+  A.eval(`data.tenants[3].note = 'A的'`); await saveOf(A);
+  G.eval(`data.tenants[4].note = 'G的'`); await saveOf(G);
+  ok(!G.eval('StoreState.conflict') && !G.eval('StoreState.saveError'), '【12】改不同筆：不算衝突');
+  // 沒有分頁識別的變動（例如在 SQL Editor 直接改）：不暫停
+  let F = await open();
+  DB.tables.change_log.push({ id: ++DB.logSeq, table_name: 'rooms', client: null });
+  await focus(F);
+  ok(F.eval('StoreState.mode') === 'normal', '【12】沒有識別的變動不暫停');
+  // 變動記錄不能用（還沒重新執行 schema.sql）：照常使用，只是不會提醒
+  DB.noChangeLog = true;
+  let H = await open();
+  ok(H.eval('StoreState.mode') === 'normal' && !H.eval('StoreState.broken.length') && H.eval('STORAGE_ADAPTERS.supabase.lastSeen') === null, '【12】沒有變動記錄也能開（只是不會提醒）');
+  H.eval(`data.tenants[0].note = 'H改'`); await saveOf(H); await focus(H);
+  ok(!H.eval('StoreState.saveError') && H.eval('StoreState.mode') === 'normal', '【12】沒有變動記錄也能存');
+  DB.noChangeLog = false;
 
   // 【11】改回本機：本機的資料不受影響
   w = await open('?auth=local');
@@ -208,5 +283,5 @@ const snap = w => JSON.parse(w.eval(`JSON.stringify(Object.fromEntries(Object.en
   ok(js.length === 0, 'JS 錯誤：' + js.slice(0, 3).join(' / '));
   console.log(`sbstore.test：${pass} 項通過${fail ? `，${fail} 項失敗` : ''}`);
   if(fail) process.exitCode = 1;
-  S.close();
+  S.close(); process.exit(process.exitCode || 0);   // 頁面上有定時檢查（每 30 秒），不關掉不會結束
 })().catch(e => { console.error(e); process.exitCode = 1; });
