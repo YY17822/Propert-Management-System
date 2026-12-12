@@ -172,7 +172,11 @@ const canWrite = () => StoreState.mode === 'normal';
 let storeAdapter = null;
 let confirmed = {};     // 確定已存進去的內容：表名 → Map(id → JSON)；save() 跟它比
 // 確定已存進去的內容：只記還在的資料（刪掉的、異動紀錄不跟 data 比）
-const snapOf = tb => { const s = {}; Object.entries(tb).forEach(([t, rows]) => { if(t === 'audit_log') return; s[t] = new Map(rows.filter(r => !r.deleted_at).map(r => [r.id, JSON.stringify(r)])); }); return s; };
+// 比對用的文字：欄位依名稱排序（資料庫讀回來的欄位順序跟程式產生的不同，內容一樣就要算一樣；第 6 階段 6c）
+const sortKeys = v => Array.isArray(v) ? v.map(sortKeys)
+  : v && typeof v === 'object' ? Object.keys(v).sort().reduce((o, k) => (o[k] = sortKeys(v[k]), o), {}) : v;
+const rowJson = r => JSON.stringify(sortKeys(r));
+const snapOf = tb => { const s = {}; Object.entries(tb).forEach(([t, rows]) => { if(t === 'audit_log') return; s[t] = new Map(rows.filter(r => !r.deleted_at).map(r => [r.id, rowJson(r)])); }); return s; };
 /* ---------------------------------------------------------
    軟刪除、異動紀錄（第 5 階段 5a）
      刪除：資料表不真的刪掉那一筆，改成同一筆加上 deleted_at（刪除時間）；讀檔時看不到（fromTables 只讀還在的）
@@ -273,7 +277,7 @@ function pendingOps(tbIn){
     rows.forEach(r => {
       if(cur.has(r.id)) console.warn('資料表 ' + t + ' 有重複的 id：' + r.id);
       cur.add(r.id);
-      const j = JSON.stringify(r);
+      const j = rowJson(r);
       if(prev.get(r.id) !== j) up.push({ row: r, json: j });
     });
     const gone = [...prev.keys()].filter(id => !cur.has(id));
@@ -282,6 +286,7 @@ function pendingOps(tbIn){
     const n = gone.length + up.length;
     if(n){ byTable[t] = n; count += n; }
   });
+  ops.sort((a, b) => tableRank(a.t) - tableRank(b.t));     // 被指向的表先寫（資料庫會檢查外鍵）
   return { ops, count, byTable };
 }
 const pendingCount = () => pendingOps().count;
@@ -352,6 +357,7 @@ function flushSave(start){
 const retrySaveNow = () => { if(canWrite() && !StoreState.conflict) return flushSave(true); return Promise.resolve(); };
 // 異動紀錄：接在最後（實作有 append 就用，沒有就用 upsert）
 async function appendAudit(rows){
+  if(storeAdapter.serverAudit){ storeExtras.audit = storeExtras.audit.concat(rows).slice(-AUDIT_KEEP); return; }   // 資料庫自己記（Supabase）：只留在這次開啟的備份用
   if(storeAdapter.append) await storeAdapter.append('audit_log', rows, AUDIT_KEEP);
   else await storeAdapter.upsert('audit_log', rows, {});
   storeExtras.audit = storeExtras.audit.concat(rows).slice(-AUDIT_KEEP);
@@ -370,11 +376,12 @@ function resolveConflictOverwrite(){ StoreState.conflict = null; forceNext = tru
 async function replaceAllTables(tb){
   await flushSave();                                     // 等目前這一輪存完
   const broken = StoreState.broken.map(b => b.table).filter(t => !t.startsWith('_'));
-  const names = new Set([...Object.keys(confirmed), ...Object.keys(tb), ...broken]);
+  const names = [...new Set([...Object.keys(confirmed), ...Object.keys(tb), ...broken])].sort((a, b) => tableRank(a) - tableRank(b));   // 被指向的表先寫
   try{
     for(const t of names){
+      if(t === 'audit_log' && storeAdapter.serverAudit){ storeExtras.audit = (tb[t] || []).slice(); continue; }   // 資料庫的異動紀錄不能改：照常由資料庫記這次還原
       const rows = tb[t] || [];
-      const alive = t === 'audit_log' ? null : new Map(rows.filter(r => !r.deleted_at).map(r => [r.id, JSON.stringify(r)]));   // 確定已存的：只記還在的（5c）
+      const alive = t === 'audit_log' ? null : new Map(rows.filter(r => !r.deleted_at).map(r => [r.id, rowJson(r)]));   // 確定已存的：只記還在的（5c）
       if(storeAdapter.replaceTable){ await storeAdapter.replaceTable(t, rows); if(alive) confirmed[t] = alive; continue; }
       const old = [...(confirmed[t] || new Map()).keys()];
       if(old.length){ await storeAdapter.remove(t, old, { force: true }); confirmed[t] = new Map(); }

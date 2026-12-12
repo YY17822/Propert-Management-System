@@ -347,3 +347,10 @@ node tests/audit.test.js [上一版的資料夾]
 - 新增 `js/auth/supabase.js`（登入方式 supabase；`sbClient()` 之後存資料也共用）、`js/vendor/supabase.js`（官方程式庫 2.120.0，MIT）。`config.js` 加上 `CONFIG.supabase`（網址、publishable key、schema、bucket）。
 - 試用開關：網址加 `?auth=supabase` 改用 Supabase 登入（記在這台瀏覽器），`?auth=local` 改回。預設仍是 local，其他測試不受影響。
 - sbauth.test.js 用假的 Supabase 程式庫（不連網路）測：預設不用登入、試用開關、密碼錯、不在名單／名單停用（立刻登出）、schema 沒開放、沒建表、連不到（都顯示中文原因、不留下登入狀態）、登入成功（使用者編號＝Supabase 帳號）、重開記得登入、登出、別處登出會重新整理、改回本機。
+
+## 第 6 階段 6c：資料存在 Supabase（sbstore.test.js）
+- 新增 `js/storage/supabase.js`：讀寫 Supabase 的 rental_management、檔案放 Storage 的 rental-management。試用開關 `?auth=supabase` 同時切換登入和資料（`?auth=local` 改回本機，本機資料不受影響）。
+- 資料庫：每張表加 `seq`（新增的順序），讀出來照它排；異動紀錄拿掉空的欄位和 seq（跟本機記的一樣）。`supabase/schema.sql` 要在 Supabase 重新執行一次。
+- 共用流程（storage.js）：比對資料時欄位依名稱排序（`rowJson`，資料庫回傳的欄位順序不同也算一樣）；存檔、還原照「被指向的表先寫」（`SCHEMA_ORDER`）；資料庫自己記異動紀錄時（`serverAudit`）程式不寫。
+- 用 Supabase 時不能載入範例資料、不能加範例物件（按鈕也不顯示）。
+- sbstore.test.js 用假的 Supabase（回傳全部欄位、欄位順序不同、JSON 鍵順序會變、時間格式不同、檢查外鍵／必填／選項、不能真的刪除、自己記異動紀錄、每次最多 1000 筆）測：空資料庫開啟、擋範例資料、一次存一大批（外鍵順序）、重開資料一樣且不重存、拿掉的欄位會清掉、刪除＝標記、資料庫記異動（帳號、前後內容、沒改不記）、異動紀錄畫面、從備份還原、檔案上傳／讀取／刪除、超過 1000 筆分批讀、連不到時保留修改並重試成功、改回本機。

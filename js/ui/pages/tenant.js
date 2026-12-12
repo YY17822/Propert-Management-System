@@ -98,7 +98,7 @@ function renderTenant(){
   return `
     <div class="toolbar">
       <h2>Tenant</h2><span class="muted small">共 ${current.length} 人</span>
-      <button class="btn" data-act="loadSample">載入範例資料</button>
+      ${sampleAllowed() ? `<button class="btn" data-act="loadSample">載入範例資料</button>` : ''}
       <button class="btn" data-act="tenantView" data-v="history">📁 歷史房客（${history.length}）</button>
       <button class="btn primary" data-act="newTenant">＋ 新增房客</button>
     </div>

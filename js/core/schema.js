@@ -280,6 +280,15 @@ function columnsOf(table){
   return { id: { type:'id', req:true }, ...(s.prop ? { property_id: { type:'ref', to:'properties', req:true } } : {}), ...s.cols, ...COMMON_COLS };
 }
 const SCHEMA_TABLES = Object.keys(SCHEMA);
+// 寫入的順序：被指向的表先寫（資料庫會檢查外鍵；第 6 階段 6c）
+const SCHEMA_ORDER = (() => {
+  const out = [], seen = new Set();
+  const visit = t => { if(seen.has(t)) return; seen.add(t);
+    Object.values(columnsOf(t)).forEach(c => { if(c.type === 'ref' && c.to !== t && SCHEMA[c.to]) visit(c.to); }); out.push(t); };
+  SCHEMA_TABLES.forEach(visit);
+  return out;
+})();
+const tableRank = t => { const i = SCHEMA_ORDER.indexOf(t); return i < 0 ? SCHEMA_ORDER.length : i; };
 
 // ---------- 檢查 ----------
 const isDateText = v => {

@@ -261,7 +261,7 @@ function restoreMerge(tb, bt){
     out[t] = [...alive, ...tombs.values()];
     if(!AUDIT_SKIP.has(t)){                                          // 這次還原造成的變動
       const prev = confirmed[t] || new Map();
-      alive.forEach(r => { const j = prev.get(r.id), s = JSON.stringify(r);
+      alive.forEach(r => { const j = prev.get(r.id), s = rowJson(r);
         if(!j) mine.push(auditRow(t, r.id, 'insert', null, r, at)); else if(j !== s) mine.push(auditRow(t, r.id, 'update', JSON.parse(j), r, at)); });
       prev.forEach((j, id) => { if(!ids.has(id)) mine.push(auditRow(t, id, 'delete', JSON.parse(j), null, at)); });
     }

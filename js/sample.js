@@ -145,7 +145,10 @@ function buildSample(){
              { id:'n3', title:'203 退租點交', content:'牆面有釘孔，已請油漆師傅估價 6,500。\n鑰匙 2 把已收回。', color:'#a9583a', pinned:false, createdAt:'2026-11-15', updatedAt:'2026-11-18' }
            ], contracts: [], misc: [] };
 }
+// 範例資料只能放在這台瀏覽器（本機）：正式資料庫不放假資料（第 6 階段 6c）
+const sampleAllowed = () => CONFIG.storage === 'local';
 function loadSample(){
+  if(!sampleAllowed()){ alert('資料存在 Supabase 資料庫時，不能載入範例資料（避免假資料混進正式資料）'); return; }
   if(!confirm('載入範例資料會「取代」目前所有資料（房客、抄表、收款、設備、維護整修、管銷、帳單、對帳、備忘錄），確定嗎？\n（筆記本裡已上傳的合約書和雜項檔案會保留）')) return;
   const keepFiles = { contracts: data.contracts || [], misc: data.misc || [] };   // 已上傳的檔案不要因為載入範例而遺失
   data = migrateEquipExpense(migrateExpensePay(migrateLedger(migrateRoomIds(upgradeShape(migrateLeases(migratePayDeposit(migrateStays(buildSample())))))))); data.contracts = keepFiles.contracts; data.misc = keepFiles.misc;   // migrateLedger：產生應收、沖帳（收款的「其中押金」→ 沖押金）；migrateExpensePay：支出已付金額 → 付款
@@ -167,6 +170,7 @@ function loadSample(){
      101 跟園後街一樣有 101（房號可以重複，編號不同）
    ========================================================= */
 function addSampleProperty(){
+  if(!sampleAllowed()) throw new Error('資料存在 Supabase 資料庫時，不能加範例物件');
   const P = 'P2', BA = 'BA2';
   if(propertyById(P)) return P;
   data.bankAccounts.push({ id: BA, name: '中正路收租帳戶', bankName: '中國信託（822）', accountNo: '822-555-000111', holder: '中正路房東',
