@@ -54,19 +54,21 @@ function auditDiff(t, b, a){
     .map(k => `<div class="small">${esc(k === 'legacy' ? '其他（過渡欄位）' : colLabel(k, t))}：${auditValue(k, (b || {})[k])} → ${auditValue(k, (a || {})[k])}</div>`).join('');
 }
 // 整筆內容（展開看）
+//   資料庫記的（Supabase）會帶建立者、修改者（登入帳號的內部編號）、建立／修改時間：跟「帳號」「時間」欄重複，不列
+//   （備忘錄的建立、修改日期是它自己的欄位，照列）
+const AUDIT_META = ['created_by', 'updated_by', 'created_at', 'updated_at'];
+const auditShowKey = (t, k) => k !== 'id' && !(AUDIT_META.includes(k) && !(t === 'notes' && (k === 'created_at' || k === 'updated_at')));
 function auditDetail(t, row){
   if(!row) return '';
-  const rows = Object.entries(row).filter(([k]) => k !== 'id').map(([k, v]) => `<tr><td class="small muted">${esc(k === 'legacy' ? '其他（過渡欄位）' : colLabel(k, t))}</td><td class="small">${auditValue(k, v)}</td></tr>`).join('');
+  const rows = Object.entries(row).filter(([k]) => auditShowKey(t, k)).map(([k, v]) => `<tr><td class="small muted">${esc(k === 'legacy' ? '其他（過渡欄位）' : colLabel(k, t))}</td><td class="small">${auditValue(k, v)}</td></tr>`).join('');
   return `<details class="audit-detail"><summary class="small">整筆內容</summary><table class="mtable">${rows}<tr><td class="small muted">編號</td><td class="small">${esc(row.id)}</td></tr></table></details>`;
 }
 // 讀已刪除的資料（各表裡 deleted_at 有值的；不含應收明細）
+//   各表同時讀（Supabase 一張一張讀要等二十幾次來回，打開要好幾秒）
 async function loadDeletedRows(){
-  const out = [];
-  for(const t of SCHEMA_TABLES){
-    if(t === 'audit_log' || t === 'legacy_docs' || t === 'charges') continue;
-    let rows; try{ rows = await storeAdapter.loadTable(t); }catch(e){ continue; }
-    (rows || []).forEach(r => { if(r && r.deleted_at) out.push({ t, row: r }); });
-  }
+  const out = [], ts = SCHEMA_TABLES.filter(t => t !== 'audit_log' && t !== 'legacy_docs' && t !== 'charges');
+  const all = await Promise.all(ts.map(t => Promise.resolve().then(() => storeAdapter.loadTable(t)).catch(() => null)));
+  ts.forEach((t, i) => (all[i] || []).forEach(r => { if(r && r.deleted_at) out.push({ t, row: r }); }));
   return out.sort((a, b) => String(b.row.deleted_at).localeCompare(String(a.row.deleted_at)));
 }
 // 打開：先讀（非同步），讀完畫出來

@@ -178,6 +178,12 @@ const snap = w => JSON.parse(w.eval(`JSON.stringify(Object.fromEntries(Object.en
   const au = await w.eval('loadAudit()');
   ok(au.length === DB.tables.audit_log.length && au.every(a => !('seq' in a)), '【5】讀得到資料庫的異動紀錄');
   ok(w.eval(`auditUser('u1')`).startsWith('楊先生'), '【5】帳號顯示名稱：' + w.eval(`auditUser('u1')`));
+  { const a = au.find(x => x.after && x.after.created_by && x.table_name !== 'notes');
+    const html = a ? w.eval(`auditDetail(${JSON.stringify(a.table_name)}, ${JSON.stringify(a.after)})`) : '';
+    ok(!!a && !/created_by|updated_by|created_at|updated_at|建立者|修改者/.test(html) && html.includes('整筆內容'), '【5】整筆內容不列建立者、修改者、建立／修改時間'); }
+  ok(/建立|created_at/.test(w.eval(`auditDetail('notes', { id: 'n1', title: 'x', created_at: '2026-03-02', created_by: 'u1' })`)) && !/u1/.test(w.eval(`auditDetail('notes', { id: 'n1', title: 'x', created_at: '2026-03-02', created_by: 'u1' })`)), '【5】備忘錄的建立日期照列、建立者不列');
+  DB.maxInflight = 0; await w.eval('loadDeletedRows()');
+  ok(DB.maxInflight >= 20, '【5】已刪除的資料各表同時讀（最多同時 ' + DB.maxInflight + ' 個）');
 
   // 【6】重新開啟：刪掉的不見、改的還在
   const after4 = snap(w);
