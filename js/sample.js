@@ -156,6 +156,7 @@ function loadSample(){
   ];
   migrateRecon(data);                                      // 對帳紀錄記上帳戶（收款帳戶）
   migrateProperty(data);                                   // 房客、支出、設備…記上屬於哪一棟（4d）
+  migrateCleanup(data);                                    // 租約、入住紀錄整理（5e）
   save(); currentPage = 'account'; render();
 }
 

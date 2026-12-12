@@ -71,7 +71,7 @@ if(process.env.AS_TABLES){
   vm.createContext(ctx); files.forEach(f=>vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),ctx));
   // 第 3 階段起：應收明細、沖帳是程式產生的表（改結構前的版本沒有），不比；帳款數字由畫面（view）比
   //   3a-4 起收款不再記「其中押金」（改成沖到押金那筆的沖帳），舊版的 legacy.deposit 也不比
-  asTables=j=>{ ctx.__j=j; return vm.runInContext(`(() => { const tb = toTables(migrateRoomIds(upgradeShape(JSON.parse(__j)))); delete tb.charges;   // 4c 起記憶體裡的房間是編號（舊版是房號），先轉成一樣再比
+  asTables=j=>{ ctx.__j=j; return vm.runInContext(`(() => { const tb = toTables(migrateCleanup(migrateRoomIds(upgradeShape(JSON.parse(__j))))); delete tb.charges;   // 5e 起：租約、入住紀錄先整理（拿掉 migrated、補空白欄位）   // 4c 起記憶體裡的房間是編號（舊版是房號），先轉成一樣再比
     delete tb.payment_allocations;
     tb.payments.forEach(p => { if(p.legacy){ delete p.legacy.deposit; if(!Object.keys(p.legacy).length) delete p.legacy; } });
     tb.legacy_docs = tb.legacy_docs.filter(r => r.id !== 'ledgerV' && r.id !== 'msgRead' && r.id !== 'expPayV' && r.id !== 'equipExpV');

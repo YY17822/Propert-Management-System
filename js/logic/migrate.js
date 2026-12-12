@@ -92,3 +92,14 @@ function migrateLeases(d){
   });
   return d;
 }
+// 舊資料整理（第 5 階段 5e，讀檔時；做幾次結果都一樣）：讓每一筆都能放進正式欄位，不用再記在過渡欄位 legacy
+//   租約：沒有單期自訂房租的記 {}；很早以前的資料缺電費、水費單價、押金欄位 → 空白（跟存了再讀回來的結果一樣）
+//   入住紀錄：拿掉「從舊資料自動轉入」的記號 migrated（程式沒有用到）
+function migrateCleanup(d){
+  (d.leases || []).forEach(l => {
+    if(!l.rentAdjust || typeof l.rentAdjust !== 'object' || Array.isArray(l.rentAdjust)) l.rentAdjust = {};
+    ['elecRate', 'waterRate', 'deposit'].forEach(k => { if(l[k] === undefined) l[k] = ''; });
+  });
+  (d.stays || []).forEach(s => { delete s.migrated; });
+  return d;
+}

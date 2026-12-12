@@ -43,8 +43,8 @@ const PREV=process.argv[2];
   const tb1=JSON.parse(w.eval("JSON.stringify(toTables(JSON.parse(JSON.stringify(data))))"));
   const propTables=Object.keys(tb1).filter(t=>w.eval(`!!(SCHEMA['${t}']||{}).prop`));
   check('存成資料表：有 property_id 的表每一列都是第一棟', propTables.every(t=>tb1[t].every(r=>r.property_id===P)), propTables.join());
-  check('設定一筆（S-第一棟）；畫面偏好在 legacy_docs 的 settings、不在設定那一筆', tb1.settings.length===1 && tb1.settings[0].id==='S-'+P
-    && !JSON.stringify(tb1.settings[0]).includes('noteCompact') && tb1.legacy_docs.some(r=>r.id==='settings' && r.value.v.noteCompact===true));
+  check('設定一筆（S-第一棟）；畫面偏好在全系統設定表 app_settings（5e 起）、不在設定那一筆', tb1.settings.length===1 && tb1.settings[0].id==='S-'+P
+    && !JSON.stringify(tb1.settings[0]).includes('noteCompact') && tb1.app_settings.length===1 && tb1.app_settings[0].note_compact===true && !tb1.legacy_docs.some(r=>r.id==='settings'));
   check('房客、支出等的 propertyId 不會跑進 legacy', !JSON.stringify(tb1).includes('"propertyId"'));
 
   console.log('\n【2】上一版（4c）存的資料 → 新版打開');
@@ -355,8 +355,8 @@ const PREV=process.argv[2];
   w.eval(`click('[data-act="removeExpCat"][data-v="${KT}"]')`);
   check('沒用過的可以刪', !cats().includes('暫時'));
   const tb10=JSON.parse(w.eval("JSON.stringify(dataTables())"));
-  check('存成資料表：裝潢那筆有 group_key、符合規格；大類別設定在 legacy_docs 的 settings', tb10.expenses.find(x=>x.item==='203 木作櫃').group_key===KX && w.eval("validateAll(dataTables()).length")===0
-    && tb10.legacy_docs.find(r=>r.id==='settings').value.v.expCats.length===6);
+  check('存成資料表：裝潢那筆有 group_key、符合規格；大類別設定在全系統設定表 app_settings', tb10.expenses.find(x=>x.item==='203 木作櫃').group_key===KX && w.eval("validateAll(dataTables()).length")===0
+    && tb10.app_settings[0].exp_cats.length===6);   // 5e 起在全系統設定表
   await w.eval('flushSave()');
   const w10=await boot(S, dump(w));
   check('重新開啟：大類別名稱、順序、子類別、裝潢紀錄都在；報表一樣', w10.eval("expCatList().map(c=>c.label).join()")==='維護整修,管銷,設備購置,固定帳單,裝潢,貸款'

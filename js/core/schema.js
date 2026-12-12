@@ -60,7 +60,8 @@ const SCHEMA = {
     terminate_fee:      { type:'money' },
     terminate_fee_date: { type:'date' },
     terminate_note:     { type:'text' },
-    completed_at:       { type:'date' } } },
+    completed_at:       { type:'date' },
+    rent_adjust:        { type:'json' } } },        // 單期自訂房租：{ 期別: 金額 }（第 5 階段 5e 從過渡欄位搬過來）
   lease_rate_changes: { label:'租約調價', cols: {
     lease_id:       { type:'ref', to:'leases', req:true },
     kind:           { type:'enum', req:true, opts:['rent','elec','water'] },
@@ -222,6 +223,12 @@ const SCHEMA = {
     book_balance:    { type:'money' },             // 對帳當時的帳上餘額（補差額之前）；3c 以前的紀錄沒有
     note:            { type:'text' } } },
   // ---- 筆記與檔案（全部物件共用） ----
+  // 全系統設定（第 5 階段 5e；以前放在 legacy_docs 的 settings）：只有一筆（id app）
+  app_settings: { label:'全系統設定', cols: {
+    note_only_pinned: { type:'bool' },         // 筆記本：只看釘選
+    note_compact:     { type:'bool' },         // 筆記本：精簡顯示
+    misc_compress:    { type:'bool' },         // 雜項檔案：大照片自動壓縮
+    exp_cats:         { type:'json' } } },      // 支出大類別（名稱、順序、停用、新增的）
   notes: { label:'備忘錄', cols: {
     title:   { type:'text' },
     content: { type:'text' },

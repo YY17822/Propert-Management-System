@@ -329,3 +329,11 @@ node tests/audit.test.js [上一版的資料夾]
 - 一棟：帳款總覽、應收明細、每月收支只算那棟；原始資料表只留那棟（調價、續約、抄表、沖帳跟著合約、電表、收款、支出付款篩選）；銀行帳戶、對帳、筆記本共用照樣全部
 - 全部：帳款總覽、應收明細第一欄「物件」；每月收支有合計＋每棟各一張（權責－名稱、現金－名稱）
 - 檔名加物件名稱或「全部物件」；buildExportWorkbook(物件陣列)、monthRows(看法, 物件陣列)、tablesOfProps
+
+## 第 5 階段 5e：過渡欄位整理（audit.test.js【11】）
+- 搬到正式欄位：租約的單期自訂房租 → leases.rent_adjust（沒有自訂不存）；備忘錄的建立、修改日期 → notes.created_at／updated_at；
+  全系統設定 → 新的表 app_settings（一筆，id app；以前放 legacy_docs 的 settings，舊的照樣讀得到）
+- 開檔整理（migrateCleanup）：租約補 {} 和空白欄位（很早以前的資料缺電費、水費單價）；入住紀錄拿掉沒用到的 migrated
+- 還留著（第 6 階段上傳資料庫時一次轉完再拿掉）：各棟設定的 billTypesLoan、legacy_docs 的 ledgerV／expPayV／equipExpV／payDepositV
+  （「這個舊資料轉換做過了」的記號：拿掉的話，打開舊備份可能重複轉換，例如收款重複沖帳）
+- 測試調整：equivalence 的舊版資料先經過 migrateCleanup；storage 步驟裡直接放進 data 的租約帶空白的單價；property 的全系統設定改看 app_settings

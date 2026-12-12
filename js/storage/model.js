@@ -60,7 +60,9 @@ const CONV = {
   n:   { to: v => typeof v === 'number' ? v : (v === '' || v == null || !isFinite(Number(v)) ? null : Number(v)), from: v => v },  // 數字
   b:   { to: v => v == null ? null : !!v, from: v => v },                                               // 是／否
   ref: { to: v => v === '' || v == null ? null : String(v), from: v => v },                             // 編號
-  l:   { to: v => Array.isArray(v) ? v.map(String) : null, from: v => v }                               // 文字清單
+  l:   { to: v => Array.isArray(v) ? v.map(String) : null, from: v => v },                              // 文字清單
+  o:   { to: v => v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length ? v : null, from: v => v },   // 物件（JSON）：空的 {} 不存
+  j:   { to: v => v == null ? null : v, from: v => v }                                                  // JSON（陣列、物件照存）
 };
 // spec：[新欄位, 舊欄位, 轉換]
 //   轉換 r＝房號（舊：房號文字，新：房間編號）
@@ -80,7 +82,8 @@ function mapFrom(spec, row, ctx){
   const o = {};
   for(const [col, key, c] of spec){
     if(row[col] == null){
-      if(c.endsWith('0')) o[key] = '';
+      if(c === 'o0') o[key] = {};                        // 物件：空的 → {}
+      else if(c.endsWith('0')) o[key] = '';
       else if(c === 'r全棟') o[key] = '全棟';
       continue;
     }
@@ -124,7 +127,7 @@ const SPEC = {
   leases:  [['tenant_id','tenantId','ref'],['room_id','roomId','r0'],['start_date','startDate','d'],['end_date','endDate','d'],['rent','rent','n'],
             ['deposit','deposit','n0'],['pay_cycle','payCycle','t'],['util_mode','utilMode','t'],['elec_rate','elecRate','n0'],['water_rate','waterRate','n0'],
             ['terminated_at','terminatedAt','d'],['terminate_fee','terminateFee','n'],['terminate_fee_date','terminateFeeDate','d'],
-            ['terminate_note','terminateNote','t'],['completed_at','completedAt','d']],
+            ['terminate_note','terminateNote','t'],['completed_at','completedAt','d'],['rent_adjust','rentAdjust','o0']],
   rateChanges: [['lease_id','leaseId','ref'],['kind','kind','t'],['effective_from','from','d'],['rate','rate','n']],
   renewals:    [['lease_id','leaseId','ref'],['kind','kind','t'],['event_date','date','d'],['old_end_date','fromEnd','d'],['new_end_date','toEnd','d'],['new_rent','rent','n0'],
                 ['old_pay_cycle','prevPayCycle','t'],['new_pay_cycle','payCycle','t'],['old_util_mode','prevUtilMode','t'],['new_util_mode','utilMode','t'],['note','note','t']],
@@ -147,7 +150,8 @@ const SPEC = {
               ['warranty_until','warranty','d0'],['status','status','t'],['scrap_date','scrapDate','d'],['scrap_reason','scrapReason','t'],['note','note','t']],
   bankAdj: [['bank_account_id','bankAccountId','ref'],['adj_date','date','d'],['item','item','t'],['amount','amount','n'],['reconciliation_id','reconId','ref'],['note','note','t']],
   recons:  [['bank_account_id','bankAccountId','ref'],['recon_date','date','d'],['bank_balance','bankBalance','n'],['book_balance','bookBalance','n'],['note','note','t']],
-  notes:   [['title','title','t'],['content','content','t'],['color','color','t'],['pinned','pinned','b']],
+  notes:   [['title','title','t'],['content','content','t'],['color','color','t'],['pinned','pinned','b'],['created_at','createdAt','t'],['updated_at','updatedAt','t']],
+  appSettings: [['note_only_pinned','noteOnlyPinned','b'],['note_compact','noteCompact','b'],['misc_compress','miscCompress','b'],['exp_cats','expCats','j']],
   files:   [['title','title','t'],['storage_path','fileId','t'],['file_name','fileName','t'],['mime_type','fileType','t'],['size','fileSize','n'],
             ['thumb','thumb','t'],['sign_date','signDate','d'],['end_date','endDate','d'],['note','note','t']],
   settings:[['remind_days_before','remindDaysBefore','n'],['overdue_days_after','overdueDaysAfter','n'],['lease_remind_days','leaseRemindDays','n'],
@@ -229,6 +233,7 @@ const CLEARED_TABLES = ['payments', 'refunds', 'expenses', 'expense_payments', '
 const HANDLED_KEYS = ['tenants','leases','leaseRateChanges','leaseEvents','stays','payments','refunds','expenses','expenseTemplates',
   'equipment','bankAdj','recons','notes','contracts','misc','meters','waterMeters','settings','bank','reconCleared','v2',
   'properties','rooms','bankAccounts','charges','allocations','expensePayments','expenseAllocations','propertySettings'];
+const APP_SETTINGS_ID = 'app';   // 全系統設定只有一筆
 
 // 房間的轉換（4c 起記憶體裡也是房間編號）：存檔時記憶體的值 → 房間編號（舊資料還是房號的也認得）；讀檔時照原樣
 function modelCtx(rooms){
@@ -314,7 +319,12 @@ function toTables(d){
     if(HANDLED_KEYS.includes(k) || d[k] === undefined) return;
     tb.legacy_docs.push({ id: k, value: { v: d[k] } });
   });
-  if(d.settings && Object.keys(d.settings).length) tb.legacy_docs.push({ id: 'settings', value: { v: d.settings } });
+  // 全系統設定（5e 起是正式的表 app_settings，一筆；以前放 legacy_docs 的 settings）
+  if(d.settings && Object.keys(d.settings).length){
+    const s = d.settings, row = { id: APP_SETTINGS_ID, ...mapTo(SPEC.appSettings, s, ctx) }, st = stashOf(s, mapFrom(SPEC.appSettings, row, ctx));
+    if(st) row.legacy = st;
+    tb.app_settings = [row];
+  }
   return tb;
 }
 
@@ -382,6 +392,8 @@ function fromTables(tb){
   d.reconCleared = cleared;
   T('legacy_docs').forEach(r => { d[r.id] = r.value ? r.value.v : undefined; });
   if(!d.settings || typeof d.settings !== 'object') d.settings = {};
+  const aRow = T('app_settings')[0];                    // 全系統設定（5e 起）；舊的 legacy_docs settings 也讀（上面），有的話以這張為準
+  if(aRow) Object.assign(d.settings, applyStash(mapFrom(SPEC.appSettings, aRow, ctx), aRow.legacy));
   return d;
 }
 const isV2Tables = names => names.includes('properties') || names.includes('legacy_docs');

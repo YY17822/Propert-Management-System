@@ -1,4 +1,4 @@
-// 軟刪除、異動紀錄、備份還原（第 5 階段 5a～5c）：node tests/audit.test.js [上一版的資料夾]
+// 第 5 階段：軟刪除、異動紀錄、備份還原、過渡欄位整理（5a～5e）：node tests/audit.test.js [上一版的資料夾]
 //   1. 刪除＝同一筆加上 deleted_at 寫回去；重新開啟看不到、帳一樣；待存清單是空的
 //   2. 異動紀錄：新增、修改、刪除各記一筆（表、編號、誰、時間、修改前後）；應收明細不記；編號不重複
 //   3. 刪掉的編號又出現（重新加回來）→ 整筆蓋回去、不再是刪除；記「新增」
@@ -9,6 +9,7 @@
 //   8. 畫面（5b）：全系統設定 → 異動紀錄（最新在前、修改列出欄位、一次 100 筆、依動作／資料／關鍵字篩選）、已刪除的資料；唯讀時也能看
 //   9. 備份、還原（5c）：備份 format 2 含刪掉的資料和異動紀錄；還原時目前有、備份沒有的標記刪除；刪除資料、異動紀錄合併不重複；上一版的備份照樣能還原
 //  10. 異動紀錄的帳號欄、已刪除的資料的刪除者；關閉視窗：Esc（打注音選字時不算）、點視窗外面（在視窗裡按下拖出去不算）、右上角 ✕
+//  11. 過渡欄位整理（5e）：只剩舊資料轉換的記號；單期自訂房租、備忘錄日期、全系統設定（app_settings）在正式欄位；上一版存的資料打開、存了之後搬好
 const {JSDOM}=require('jsdom'); const serve=require('./serve'), path=require('path'), fs=require('fs');
 let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  ✘ ')+name, extra); if(!cond) ok=false; };
 const PREV=process.argv[2];
@@ -208,6 +209,41 @@ const PREV=process.argv[2];
   check('右上角 ✕ → 關掉', !shown());
   key('Escape');
   check('沒有開視窗時按 Esc 沒事', !shown() && w.eval("currentPage")==='account');
+
+  console.log('\n【11】過渡欄位整理（5e）');
+  const legacyLeft=tb=>{ const o={}; Object.entries(tb).forEach(([t,rows])=>rows.forEach(r=>{ if(r.legacy) Object.keys(r.legacy).forEach(k=>{ o[t+'.'+k]=(o[t+'.'+k]||0)+1; }); })); return o; };
+  w=await boot(); w.eval("loadSample(); data.settings.noteCompact=true; saveExpCats([...expCatList(),{key:'xc9',label:'裝潢',base:'maint'}]); save()"); await w.eval('flushSave()');
+  let tb11=JSON.parse(w.eval("JSON.stringify(dataTables())"));
+  check('存成資料表：過渡欄位只剩各棟設定的「貸款利息已補」記號', JSON.stringify(Object.keys(legacyLeft(tb11)))==='["settings.billTypesLoan"]', JSON.stringify(legacyLeft(tb11)));
+  check('legacy_docs 只剩 4 個舊資料轉換的記號', tb11.legacy_docs.map(r=>r.id).sort().join()==='equipExpV,expPayV,ledgerV,payDepositV');
+  check('全系統設定在 app_settings（一筆）：筆記本顯示、支出大類別', tb11.app_settings.length===1 && tb11.app_settings[0].note_compact===true && tb11.app_settings[0].exp_cats.some(c=>c.label==='裝潢'));
+  check('備忘錄的建立、修改日期在正式欄位', tb11.notes.every(n=>n.created_at && n.updated_at));
+  check('入住紀錄沒有 migrated', !JSON.stringify(tb11.stays).includes('migrated'));
+  // 單期自訂房租
+  const key11='2027-05-01|2027-05-15';                    // 單期自訂房租（不足一期的期別才會用到；這裡測存放的位置）
+  w.eval(`leaseById('L_s1').rentAdjust['${key11}']=7000; save()`); await w.eval('flushSave()');
+  const ls=table(w,'leases').find(l=>l.id==='L_s1');
+  check('單期自訂房租 → 租約的 rent_adjust 欄位（不在過渡欄位）', ls.rent_adjust && ls.rent_adjust[key11]===7000 && !ls.legacy, JSON.stringify(ls.rent_adjust));
+  check('沒有自訂的租約不存 rent_adjust', table(w,'leases').filter(l=>l.id!=='L_s1').every(l=>l.rent_adjust===undefined));
+  const n11=nums(w);
+  r=await boot(S, dump(w));
+  check('重新開啟：自訂房租還在、帳一樣、全系統設定還在、沒有待存的', r.eval(`leaseById('L_s1').rentAdjust['${key11}']`)===7000 && nums(r)===n11 && r.eval("data.settings.noteCompact")===true
+    && r.eval("expCatList().some(c=>c.label==='裝潢')") && r.eval("pendingCount()")===0);
+  if(PREV && fs.existsSync(path.join(PREV,'index.html'))){
+    const S0=await serve(path.resolve(PREV));
+    const o=await boot(S0); o.eval("loadSample(); data.settings.noteCompact=true; leaseById('L_s2').rentAdjust={'x|y':123}; save()"); await o.eval('flushSave()');
+    const st=dump(o), old=nums(o);
+    check('（上一版存的：租約的自訂房租、入住的 migrated 在過渡欄位；全系統設定在 legacy_docs）', JSON.parse(st['suite:leases']).some(l=>l.legacy&&l.legacy.rentAdjust) && JSON.parse(st['suite:stays']).some(s=>s.legacy&&s.legacy.migrated) && JSON.parse(st['suite:legacy_docs']).some(r=>r.id==='settings'));
+    const n=await boot(S, st);
+    check('新版打開：正常模式、帳一樣、設定和自訂房租都讀得到', n.eval("StoreState.mode")==='normal' && nums(n)===old && n.eval("data.settings.noteCompact")===true && n.eval("leaseById('L_s2').rentAdjust['x|y']")===123);
+    await n.eval('flushSave()');
+    const st2=dump(n);
+    check('存了之後：過渡欄位搬到正式欄位、legacy_docs 的 settings 拿掉、全系統設定在 app_settings', !JSON.parse(st2['suite:leases']).some(l=>l.legacy) && !JSON.parse(st2['suite:stays']).filter(s=>!s.deleted_at).some(s=>s.legacy)
+      && JSON.parse(st2['suite:leases']).find(l=>l.id==='L_s2').rent_adjust['x|y']===123 && !JSON.parse(st2['suite:legacy_docs']).some(r=>r.id==='settings') && JSON.parse(st2['suite:app_settings'])[0].note_compact===true);
+    const n2=await boot(S, st2);
+    check('再開一次：正常、帳一樣、沒有待存的', n2.eval("StoreState.mode")==='normal' && nums(n2)===old && n2.eval("pendingCount()")===0);
+    S0.close();
+  }
 
   console.log(ok?'\n全部通過':'\n有失敗'); S.close();
   process.exitCode = ok ? 0 : 1;
