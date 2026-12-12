@@ -337,3 +337,8 @@ node tests/audit.test.js [上一版的資料夾]
 - 還留著（第 6 階段上傳資料庫時一次轉完再拿掉）：各棟設定的 billTypesLoan、legacy_docs 的 ledgerV／expPayV／equipExpV／payDepositV
   （「這個舊資料轉換做過了」的記號：拿掉的話，打開舊備份可能重複轉換，例如收款重複沖帳）
 - 測試調整：equivalence 的舊版資料先經過 migrateCleanup；storage 步驟裡直接放進 data 的租約帶空白的單價；property 的全系統設定改看 app_settings
+
+## 第 6 階段 6a：Supabase 建表 SQL（sql.test.js）
+- `supabase/gen-sql.js` 依 `js/core/schema.js` 產生 `supabase/schema.sql`（schema `rental_management`）。改了 SCHEMA 要重跑 `node supabase/gen-sql.js`。
+- sql.test.js 檢查：schema.sql 是最新的、每張表和欄位都有、每張表開 RLS、外鍵指向的表先建、anon 沒有權限、只有 legacy_docs 能真的刪除、異動紀錄和使用者名單程式只能讀、應收不記異動、同一棟房號不能重複。
+- SQL 另外在 PostgreSQL 16（模擬 Supabase 的 auth／storage）實際跑過兩次（可重複執行），並驗證：不在名單的帳號讀不到也寫不進、建立者由資料庫填、軟刪除記成「刪除」、只改時間不記異動、程式不能改異動紀錄。
