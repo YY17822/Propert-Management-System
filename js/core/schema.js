@@ -228,7 +228,9 @@ const SCHEMA = {
     note_only_pinned: { type:'bool' },         // 筆記本：只看釘選
     note_compact:     { type:'bool' },         // 筆記本：精簡顯示
     misc_compress:    { type:'bool' },         // 雜項檔案：大照片自動壓縮
-    exp_cats:         { type:'json' } } },      // 支出大類別（名稱、順序、停用、新增的）
+    exp_cats:         { type:'json' },         // 支出大類別（名稱、順序、停用、新增的）
+    last_backup_at:   { type:'ts' },           // 上次下載備份的時間（資料庫版；第 6 階段 6d 備份提醒）
+    backup_remind_days: { type:'int' } } },    // 幾天沒備份就提醒（0＝不提醒；沒設＝7 天）
   notes: { label:'備忘錄', cols: {
     title:   { type:'text' },
     content: { type:'text' },
@@ -326,7 +328,7 @@ const COL_LABELS = {
   move_in:'入住日', move_out:'退租日', initial_date:'初始日期', reading_date:'抄表日', pay_date:'收款日', refund_date:'退款日',
   expense_date:'日期', period_from:'起日', period_to:'迄日', purchase_date:'購入日', scrap_date:'報廢日', warranty_until:'保固到期',
   adj_date:'日期', recon_date:'對帳日', effective_from:'調價生效日', event_date:'日期', old_end_date:'續約前到期日', new_end_date:'續約後到期日',
-  due_date:'應收日', reconciliation_id:'對帳紀錄', book_balance:'帳上餘額', gen_key:'產生來源', frozen:'不跟著合約更新', sign_date:'簽約日', uploaded_on:'上傳日', uploaded_ms:'上傳時間（排序用）', opening_date:'期初日', archived_at:'移到歷史日', archived:'歷史房客',
+  due_date:'應收日', reconciliation_id:'對帳紀錄', book_balance:'帳上餘額', gen_key:'產生來源', frozen:'不跟著合約更新', sign_date:'簽約日', last_backup_at:'上次下載備份', backup_remind_days:'備份提醒天數', uploaded_on:'上傳日', uploaded_ms:'上傳時間（排序用）', opening_date:'期初日', archived_at:'移到歷史日', archived:'歷史房客',
   amount:'金額', payout:'退款金額', rent:'月租', deposit:'押金', rate:'單價', reading:'度數', old_reading:'舊表最後度數', initial_reading:'初始度數',
   price:'價格', paid:'已付（舊）', expense_payment_id:'支出付款', expense_id:'支出', bank_balance:'存摺餘額', opening_balance:'期初餘額', category:'類別', status:'狀態', storage_path:'檔案位置',
   // 異動紀錄的畫面用（第 5 階段 5b）

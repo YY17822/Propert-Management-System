@@ -18,6 +18,7 @@ function renderSettings(){
           <button class="btn" data-act="exportExcel">⬇ 匯出 Excel</button>
           <button class="btn" data-act="restoreBackup">⬆ 從備份還原</button>
         </div>
+        ${backupRemindRow()}
         <div class="small" style="line-height:1.7">
           <b>匯出備份（JSON）</b>：完整保存每一筆資料（含刪掉的資料、異動紀錄），之後可以用來還原。<br>
           <b>匯出 Excel</b>：給人看的，程式打不開時也能查帳（帳款總覽、應收明細、每月收支，加上每一張原始資料表）。不能拿來還原。<br>
@@ -186,4 +187,16 @@ function moveCatType(k, name, dir){
   const t = [...catTypesOf(k)], i = t.indexOf(name), j = i + dir;
   if(j < 0 || j >= t.length) return;
   [t[i], t[j]] = [t[j], t[i]]; setCatTypes(k, t); save(); render();
+}
+// 備份提醒（第 6 階段 6d；只有資料庫版）：上次下載備份的時間、幾天提醒一次
+function backupRemindRow(){
+  if(!noLegacy()) return '';
+  const last = data.settings && data.settings.lastBackupAt, n = daysSince(last), every = backupRemindDays();
+  const when = last ? `${auditTime(last)}（${n <= 0 ? '今天' : n + ' 天前'}）` : '還沒有下載過';
+  const opts = [[3, '3 天'], [7, '7 天'], [14, '14 天'], [30, '30 天'], [0, '不提醒']];
+  if(!opts.some(([v]) => v === every)) opts.push([every, every + ' 天']);
+  return `<div class="small" style="margin:0 0 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <span>上次下載備份：<b>${esc(when)}</b></span>
+          <label class="small">超過<select id="backupRemind" class="tool-select" style="margin:0 4px">${opts.map(([v, t]) => `<option value="${v}" ${v === every ? 'selected' : ''}>${t}</option>`).join('')}</select>沒備份就提醒</label>
+        </div>`;
 }

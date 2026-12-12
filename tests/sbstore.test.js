@@ -356,10 +356,41 @@ const snap = w => JSON.parse(w.eval(`JSON.stringify(Object.fromEntries(Object.en
   ok(LW.eval('CONFIG.storage') === 'local' && !LW.eval('StoreState.saveError') && LW.eval(`JSON.stringify(Object.fromEntries(Object.entries(stripLegacy(dataTables())).filter(([t]) => t !== 'members').map(([t, rows]) => [t, rows.map(r => rowJson(r)).sort()])))`) === JSON.stringify(snapZ),
     '【14】資料庫版的備份可以還原到本機，資料一樣');
 
+  // 【15】備份提醒（6d）：資料庫版超過設定的天數沒下載備份 → 上方黃色提醒；時間記在資料庫，哪台下載都算
+  const clk = (x, sel) => x.document.querySelector(sel).click();
+  const chgv = (x, sel, v) => { const e = x.document.querySelector(sel); e.value = v; e.dispatchEvent(new x.Event('change', { bubbles: true })); };
+  let K = await open();
+  K.URL.createObjectURL = () => 'blob:x'; K.URL.revokeObjectURL = () => {};
+  const bar = x => txt(x, '#statusBar');
+  K.eval(`delete data.settings.lastBackupAt; delete data.settings.backupRemindDays`); await saveOf(K); K.eval('renderStatus()');
+  ok(/還沒有下載過備份/.test(bar(K)) && K.document.querySelector('#statusBar .notice-warn [data-act="backup"]'), '【15】從沒備份過：上方出現黃色提醒、有「下載備份」');
+  clk(K, '#statusBar [data-act="backup"]'); await K.eval('flushSave()');
+  const ab = () => (alive('app_settings')[0] || {});
+  ok(!bar(K) && K.eval('!!data.settings.lastBackupAt') && Date.now() - Date.parse(ab().last_backup_at) < 60000, '【15】按了下載備份：提醒消失、時間存進資料庫：' + ab().last_backup_at);
+  const old8 = new Date(Date.now() - 8.2 * 86400000).toISOString();
+  K.eval(`data.settings.lastBackupAt = '${old8}'`); await saveOf(K);
+  let K2 = await open();
+  ok(/已經 8 天沒有下載備份/.test(bar(K2)), '【15】8 天前備份過（別的裝置打開也看得到）：提醒「已經 8 天」：' + bar(K2).slice(0, 30));
+  clk(K2, '#statusBar [data-act="snoozeBackup"]');
+  ok(!bar(K2) && K2.localStorage.getItem('ui:backupSnooze') === K2.eval('today()'), '【15】明天再提醒：今天這台不再出現');
+  K2.localStorage.removeItem('ui:backupSnooze'); K2.eval('renderStatus()');
+  K2.eval(`currentPage='settings'; settingsView='system'; render()`);
+  ok(/上次下載備份：.*8 天前/.test(txt(K2, '#view')) && K2.document.querySelector('#backupRemind').value === '7', '【15】設定頁顯示上次下載備份、預設 7 天');
+  chgv(K2, '#backupRemind', '14'); await K2.eval('flushSave()');
+  ok(!bar(K2) && ab().backup_remind_days === 14, '【15】改成 14 天：8 天前的不提醒、存進資料庫');
+  chgv(K2, '#backupRemind', '0'); K2.eval(`data.settings.lastBackupAt = '${new Date(Date.now() - 99 * 86400000).toISOString()}'`); await saveOf(K2); K2.eval('renderStatus()');
+  ok(!bar(K2) && ab().backup_remind_days === 0, '【15】選「不提醒」：再久也不提醒');
+  chgv(K2, '#backupRemind', '7'); await K2.eval('flushSave()'); K2.eval('renderStatus()');
+  ok(/已經 99 天/.test(bar(K2)), '【15】改回 7 天：又出現提醒');
+  K2.eval(`StoreState.mode = 'readonly'; renderStatus()`);
+  ok(!/沒有下載備份/.test(bar(K2)), '【15】唯讀時不出現備份提醒（上方是唯讀的說明）');
+
   // 【11】改回本機：本機的資料不受影響
   w = await open('?auth=local');
   ok(w.eval('CONFIG.storage') === 'local' && !w.document.querySelector('#login_email'), '【11】改回本機');
   ok(w.eval('connLight()[0]') === 'off' && w.eval('connLight()[1]') === '本機', '【11】本機：灰燈「本機」');
+  w.eval(`loadSample(); currentPage='settings'; settingsView='system'; render(); renderStatus()`);
+  ok(!w.document.querySelector('#backupRemind') && !/沒有下載備份/.test(txt(w, '#statusBar')), '【15】本機版沒有備份提醒');
 
   const js = errs.filter(e => !/Not implemented/.test(e));
   ok(js.length === 0, 'JS 錯誤：' + js.slice(0, 3).join(' / '));

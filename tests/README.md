@@ -370,3 +370,8 @@ node tests/audit.test.js [上一版的資料夾]
 - 備份：資料庫版加上 `legacyFree: true`。資料庫版只能還原 `storage: 'supabase'` 的備份（本機版、舊版的備份擋下）；資料庫版的備份還原到本機時補上記號。
 - schema.sql 的清理段落：先把 files 的 legacy 上傳日搬到正式欄位 → 檢查 legacy 沒有其他內容（有就 raise exception 停下來，什麼都不刪）→ 拿掉 legacy 欄位、legacy_docs 表。在 PostgreSQL 16 實測：舊版 SQL＋資料 → 新版 SQL 跑兩次，欄位和表拿掉、上傳日搬對；legacy 有其他內容時停下來沒刪。
 - sbstore.test 的假資料庫改成沒有 legacy_docs、legacy（寫入不存在的表回錯誤、不能真的刪除任何表）。sql.test 改看資料庫的表，加測清理段落的順序和內容。
+
+## 第 6 階段 6d-3：備份提醒（sbstore.test【15】）
+- 只有資料庫版：超過設定的天數（預設 7 天）沒有下載備份，上方出現黃色提醒（「下載備份」「明天再提醒」）。只有物件、房間的空殼不提醒；唯讀、暫停、衝突時不提醒。
+- 上次下載備份的時間記在全系統設定（app_settings.last_backup_at，哪台裝置下載都算）；提醒天數 app_settings.backup_remind_days（3／7／14／30 天、不提醒），在設定 → 全系統設定 → 備份與匯出。「明天再提醒」只記在這台裝置（localStorage `ui:backupSnooze`）。
+- 下載備份（上方提醒、設定頁、讀取失敗的說明都算）就記下時間；schema.sql 要重新執行（app_settings 多兩個欄位）。本機版畫面不變。

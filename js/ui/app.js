@@ -33,6 +33,7 @@ const ACTIONS = {
   deleteStored: el => deleteStored(el.dataset.list, el.dataset.id),
   doLogin:      () => doLogin(),
   backup:       () => downloadBackup(),
+  snoozeBackup: () => snoozeBackup(),
   exportJson:   () => exportJson(),
   exportExcel:  () => exportExcel(),
   exportExcelScope: el => exportExcelOf(el.dataset.v === 'all' ? allPids() : [curPid()]),   // 好幾棟：匯出目前這棟／全部（5d）
@@ -221,6 +222,7 @@ document.addEventListener('change', e => {
   if(e.target.id === 'p_amount'){ if(!payTouched) payInOrder(); else updatePayAlloc(); return; }
   if(e.target.id === 'restoreFile'){ const f = e.target.files[0]; e.target.value = ''; readRestoreFile(f); return; }
   if(e.target.id === 'miscCompress'){ data.settings.miscCompress = e.target.checked; save(); return; }
+  if(e.target.id === 'backupRemind'){ data.settings.backupRemindDays = Number(e.target.value); save(); render(); renderStatus(); return; }   // 備份提醒天數（6d）
   if(e.target.id === 'c_file' && e.target.files[0] && !$('#c_title').value.trim()){ $('#c_title').value = e.target.files[0].name.replace(/\.[^.]+$/, ''); }
   const el = e.target;
   if(el.dataset.chg === 'initial'){

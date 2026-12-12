@@ -18,7 +18,7 @@ const WRITE_ACTS = new Set(('newNote saveNote deleteNote editNote pickNoteColor 
   + 'addRefund deleteRefund addPayment deletePayment addReading deleteReading editReading saveReading openSwap editSwap saveSwap loadSample '
   + 'openPropertyForm saveProperty deleteProperty addRoom moveRoom deleteRoom addBankAccount deleteBankAccount').split(' '));
 // 會改動資料的輸入欄位
-const WRITE_INPUTS = '[data-chg],[data-set],[data-bank],[data-acct],[data-prop],[data-room-f],[data-baf],#newRoomCode,#newBankName,#miscInput,#miscCompress,#newBillType,#newOpexType,#newMaintType,[data-expcat],#newExpCatName,#newExpCatBase,.new-cat-type,[id^="mv_"],[id^="md_"],#p_amount,#p_date,#p_note,.p_chk,.p_use,#ep_amount,.ep_chk,.ep_use';
+const WRITE_INPUTS = '[data-chg],[data-set],[data-bank],[data-acct],[data-prop],[data-room-f],[data-baf],#newRoomCode,#backupRemind,#newBankName,#miscInput,#miscCompress,#newBillType,#newOpexType,#newMaintType,[data-expcat],#newExpCatName,#newExpCatBase,.new-cat-type,[id^="mv_"],[id^="md_"],#p_amount,#p_date,#p_note,.p_chk,.p_use,#ep_amount,.ep_chk,.ep_use';
 
 const writeBlocked = () => !canWrite() || !!StoreState.conflict;
 const brokenLabels = () => StoreState.broken.map(b => b.label).join('、');
@@ -115,7 +115,44 @@ function bannerNotices(){
       todo: '等右上角變回「✓ 已儲存」，這條紅色通知就會消失。如果一直失敗，先按「下載備份」把目前的資料存成檔案。',
       actions: [['retrySave', '立即重試', true], ['backup', '下載備份']], tech: errText(e) });
   }
+  const bk = backupNotice(); if(bk) out.push(bk);
   return out;
+}
+
+/* ---------------------------------------------------------
+   備份提醒（第 6 階段 6d；只有資料庫版）
+     Supabase 免費版不會自動備份 → 超過設定的天數（預設 7 天）沒有下載備份，上方出現黃色提醒
+     上次下載的時間記在資料庫（全系統設定），哪台裝置下載都算；「明天再提醒」只記在這台裝置
+   --------------------------------------------------------- */
+const BACKUP_REMIND_DEFAULT = 7;
+const backupRemindDays = () => { const v = data && data.settings && data.settings.backupRemindDays; return v == null ? BACKUP_REMIND_DEFAULT : Number(v); };
+const daysSince = iso => { const t = Date.parse(iso || ''); return isNaN(t) ? null : Math.floor((Date.now() - t) / 86400000); };
+// 有沒有值得備份的資料（只有物件、房間的空殼不算）
+const hasRealData = () => !!data && ['tenants', 'payments', 'expenses', 'notes', 'misc', 'contracts', 'equipment'].some(k => (data[k] || []).length);
+function backupDue(){
+  if(!noLegacy() || !canWrite() || StoreState.conflict || !hasRealData()) return null;
+  const every = backupRemindDays(); if(!(every > 0)) return null;
+  const n = daysSince(data.settings && data.settings.lastBackupAt);
+  if(n != null && n < every) return null;
+  let snooze = null; try{ snooze = localStorage.getItem('ui:backupSnooze'); }catch(e){}
+  if(snooze === today()) return null;
+  return { days: n, every };
+}
+function backupNotice(){
+  const due = backupDue(); if(!due) return null;
+  return { level: 'warn', what: due.days == null ? '還沒有下載過備份' : `已經 ${due.days} 天沒有下載備份`,
+    affected: '全部資料（房客、合約、收付款、抄表、支出…）',
+    safety: '資料都好好存在資料庫裡。但 Supabase 免費版不會自動備份：萬一資料庫出問題或資料被誤改，只能用你下載的備份救回。',
+    todo: `按「下載備份」存一份到電腦，建議再放一份到雲端硬碟。每 ${due.every} 天提醒一次（設定 → 全系統設定 → 備份與匯出可以調整）。`,
+    actions: [['backup', '下載備份', true], ['snoozeBackup', '明天再提醒']] };
+}
+function snoozeBackup(){ try{ localStorage.setItem('ui:backupSnooze', today()); }catch(e){} renderStatus(); }
+// 下載了備份：記下時間（資料庫版；唯讀、暫停時不記）
+function markBackedUp(){
+  if(!noLegacy() || !canWrite() || !data) return;
+  data.settings = data.settings || {};
+  data.settings.lastBackupAt = new Date().toISOString();
+  save();
 }
 
 // 狀態有變就更新（儲存層呼叫）
@@ -153,6 +190,7 @@ function downloadBackup(){
   const url = URL.createObjectURL(new Blob([JSON.stringify(b, null, 1)], { type: 'application/json' }));
   const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  markBackedUp();                                       // 備份提醒（6d）
   return name;
 }
 

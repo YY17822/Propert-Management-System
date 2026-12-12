@@ -1193,6 +1193,8 @@ create table if not exists rental_management.app_settings (
   note_compact boolean,
   misc_compress boolean,
   exp_cats jsonb,
+  last_backup_at timestamptz,
+  backup_remind_days integer,
   created_at timestamptz default now(),
   updated_at timestamptz,
   created_by text,
@@ -1205,6 +1207,8 @@ alter table rental_management.app_settings add column if not exists note_only_pi
 alter table rental_management.app_settings add column if not exists note_compact boolean;
 alter table rental_management.app_settings add column if not exists misc_compress boolean;
 alter table rental_management.app_settings add column if not exists exp_cats jsonb;
+alter table rental_management.app_settings add column if not exists last_backup_at timestamptz;
+alter table rental_management.app_settings add column if not exists backup_remind_days integer;
 alter table rental_management.app_settings add column if not exists created_at timestamptz;
 alter table rental_management.app_settings add column if not exists updated_at timestamptz;
 alter table rental_management.app_settings add column if not exists created_by text;
