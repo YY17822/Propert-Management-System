@@ -19,6 +19,7 @@ function renderLogin(msg){
 async function doLogin(){
   const email = $('#login_email').value.trim(), pw = $('#login_pw').value;
   if(!email || !pw){ renderLogin('請輸入 Email 和密碼'); return; }
+  const btn = $('[data-act="doLogin"]'); if(btn){ btn.disabled = true; btn.textContent = '登入中…'; }   // 連線要一點時間：先讓使用者知道有在動、不要重複按
   try{ await Auth.login(email, pw); }
   catch(e){ renderLogin(e.message || '登入失敗'); $('#login_email').value = email; return; }
   await startApp();

@@ -310,7 +310,10 @@ document.addEventListener('keydown', e => {
   if(e.key === 'Enter' && e.target.id && e.target.id.startsWith('mv_')) addReading(e.target.dataset.kind, e.target.dataset.meter);
 });
 // 啟動：先確認登入 → 從儲存層讀入資料（非同步）→ 把舊資料轉換的結果存回去 → 畫面
+// 等待中的畫面（連資料庫要一點時間：先讓使用者知道程式在動）
+function renderLoading(msg){ $('#tabs').innerHTML = ''; $('#view').innerHTML = `<div class="empty loading-box">${esc(msg || '讀取中…')}</div>`; }
 async function startApp(){
+  renderLoading('讀取資料中…');
   data = await load();
   loadCurrentProperty();                            // 這台裝置上次看的物件（4d-2）
   if(canWrite()) save();                            // 把舊資料轉換的結果存回去（唯讀時不存）
@@ -320,6 +323,7 @@ async function startApp(){
   if(StoreState.broken.length) showLoadError();     // 有資料讀不進來：說明發生什麼事、讓使用者選
 }
 window.appReady = (async () => {
+  if(Auth && CONFIG.auth !== 'local') renderLoading('連線中…');
   try{ await Auth.init(); }
   catch(e){ alert(e.message || e); return; }
   if(!Auth.currentUser()){ renderLogin(); return; }   // 需要登入、還沒登入 → 登入畫面

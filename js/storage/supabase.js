@@ -27,7 +27,13 @@ STORAGE_ADAPTERS.supabase = {
     const { data: { session } } = await sbClient().auth.getSession();
     if(!session) throw new Error('還沒登入 Supabase');
   },
-  async listTables(){ return SCHEMA_TABLES.slice(); },
+  // 開啟時：全部的表同時開始讀（一張一張讀要等 28 次來回），loadTable 再拿各自的結果
+  prefetch: null,
+  async listTables(){
+    this.prefetch = {};
+    SCHEMA_TABLES.forEach(t => { const p = this.fetchAll(t); p.catch(() => {}); this.prefetch[t] = p; });
+    return SCHEMA_TABLES.slice();
+  },
   // 讀一張表的全部（每次最多 1000 筆，分批讀；照新增的順序）
   async fetchAll(t){
     const out = [];
@@ -55,7 +61,11 @@ STORAGE_ADAPTERS.supabase = {
     }
     return o;
   },
-  async loadTable(t){ return (await this.fetchAll(t)).map(r => this.clean(t, r)); },
+  async loadTable(t){
+    const p = this.prefetch && this.prefetch[t];
+    if(p) delete this.prefetch[t];                   // 只用一次：之後再讀（例如異動紀錄畫面）就重新讀最新的
+    return (await (p || this.fetchAll(t))).map(r => this.clean(t, r));
+  },
   async rawTable(t){ try{ return JSON.stringify(await this.fetchAll(t)); }catch(e){ return null; } },
   // 新增或整筆覆蓋：跟本機一樣，這一筆沒有的欄位會被清空
   async upsert(t, rows){

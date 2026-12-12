@@ -56,7 +56,8 @@ window.supabase = { createClient(url, key, opts){
       select(){ const q = { _from: 0, _to: 1e9, _eq: null,
         order(){ return q; }, range(a, b){ q._from = a; q._to = b; return q; },
         eq(c, v){ q._eq = [c, v]; return q; },
-        then(res, rej){ return Promise.resolve().then(() => {
+        then(res, rej){ DB.inflight = (DB.inflight || 0) + 1; DB.maxInflight = Math.max(DB.maxInflight || 0, DB.inflight);   // 同時有幾個在讀
+          return new Promise(r => setTimeout(r, 3)).then(() => { DB.inflight--;
           DB.calls.push(['select', t]);
           let rows = T(t).slice().sort((a, b) => a.seq - b.seq);
           if(q._eq) rows = rows.filter(r => r[q._eq[0]] === q._eq[1]);
@@ -123,8 +124,10 @@ const snap = w => JSON.parse(w.eval(`JSON.stringify(Object.fromEntries(Object.en
   ok(!(DB.tables.audit_log || []).some(a => a.table_name === 'charges'), '【2】應收不記異動');
 
   // 【3】重新開啟：讀回來跟存進去的一樣，而且不會因為欄位順序、時間格式不同就全部重存
-  DB.calls.length = 0;
+  DB.calls.length = 0; DB.maxInflight = 0;
   w = await open();
+  ok(DB.maxInflight >= 20, '【3】開啟時各表同時讀（最多同時 ' + DB.maxInflight + ' 個）');
+  ok(DB.calls.filter(c => c[0] === 'select').length === new Set(DB.calls.filter(c => c[0] === 'select').map(c => c[1])).size + 1, '【3】每張表只讀一次（＋登入查名單）');
   ok(!w.eval('StoreState.broken.length'), '【3】讀得進來：' + JSON.stringify(w.eval('StoreState.broken.map(b => b.table + b.error)')));
   { const now = snap(w), diff = Object.keys({ ...now, ...before }).filter(t => JSON.stringify(now[t]) !== JSON.stringify(before[t]));
     ok(!diff.length, '【3】讀回來的資料一樣：' + diff.map(t => { const a = new Set(before[t] || []), b2 = new Set(now[t] || []);
