@@ -12,6 +12,15 @@ const auditChip = a => { const [fg, bg] = AUDIT_ACTION_COLORS[a] || ['#6e6458','
 // 時間：本地時間 YYYY-MM-DD HH:MM
 const auditTime = iso => { const d = new Date(iso); if(isNaN(d)) return esc(iso || ''); const p = n => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+// 誰做的：登入帳號的名稱（有信箱加信箱）；目前登入的人、使用者表（members）都找不到就顯示帳號本身
+//   本機版不用登入，都是「本機使用者」；接資料庫（第 6 階段）後是每個人自己的帳號
+function auditUser(id){
+  if(id == null || id === '') return '—';
+  const cur = (typeof Auth !== 'undefined' && Auth.currentUser && Auth.currentUser()) || null;
+  if(cur && String(cur.id) === String(id)) return cur.name + (cur.email ? `（${cur.email}）` : '');
+  const m = ((data && data.v2 && data.v2.members) || []).find(x => x.id === id || x.user_id === id);
+  return m ? (m.display_name || m.email || id) + (m.display_name && m.email ? `（${m.email}）` : '') : String(id);
+}
 // 欄位值顯示：房間 → 房號、房客 → 姓名、物件 → 名稱；空白、清單、JSON 也讀得懂
 function auditValue(k, v){
   if(v == null || v === '') return '（空白）';
@@ -77,18 +86,21 @@ function renderAudit(){
   let body = '', total = 0;
   if(auditView === 'log'){
     const list = log.filter(a => (auditAction === 'all' || a.action === auditAction) && (auditTable === 'all' || a.table_name === auditTable)
-      && auditMatch(q, tableLabel(a.table_name), a.row_id, auditSummary(a.after || a.before), JSON.stringify(a.before || ''), JSON.stringify(a.after || '')));
+      && auditMatch(q, tableLabel(a.table_name), a.row_id, auditUser(a.changed_by), auditSummary(a.after || a.before), JSON.stringify(a.before || ''), JSON.stringify(a.after || '')));
     total = list.length;
-    body = list.length ? `<div class="tbl-wrap"><table class="mtable audit-table"><thead><tr><th>時間</th><th>動作</th><th>資料</th>${multi ? '<th>物件</th>' : ''}<th>內容</th></tr></thead><tbody>
+    body = list.length ? `<div class="tbl-wrap"><table class="mtable audit-table"><thead><tr><th>時間</th><th>帳號</th><th>動作</th><th>資料</th>${multi ? '<th>物件</th>' : ''}<th>內容</th></tr></thead><tbody>
       ${list.slice(0, auditLimit).map(a => { const row = a.after || a.before;
-        return `<tr><td class="nowrap small">${auditTime(a.changed_at)}</td><td>${auditChip(a.action)}</td><td class="nowrap">${esc(tableLabel(a.table_name))}</td>${multi ? `<td class="small">${esc(pName(row))}</td>` : ''}
+        return `<tr><td class="nowrap small">${auditTime(a.changed_at)}</td><td class="small audit-user">${esc(auditUser(a.changed_by))}</td><td>${auditChip(a.action)}</td><td class="nowrap">${esc(tableLabel(a.table_name))}</td>${multi ? `<td class="small">${esc(pName(row))}</td>` : ''}
         <td><div>${auditSummary(row) || `<span class="muted">${esc(a.row_id)}</span>`}</div>${a.action === 'update' ? auditDiff(a.table_name, a.before, a.after) : ''}${auditDetail(a.table_name, row)}</td></tr>`; }).join('')}
       </tbody></table></div>` : '<div class="small muted" style="padding:8px 0">沒有符合的紀錄</div>';
   }else{
+    const delBy = new Map();                                       // 表|編號 → 最後一次刪除的帳號
+    (auditCache || []).forEach(a => { if(a && a.action === 'delete') delBy.set(a.table_name + '|' + a.row_id, a.changed_by); });
+    const who = x => { const k = x.t + '|' + x.row.id; return delBy.has(k) ? auditUser(delBy.get(k)) : '—'; };
     const list = (deletedCache || []).filter(x => (auditTable === 'all' || x.t === auditTable) && auditMatch(q, tableLabel(x.t), x.row.id, auditSummary(x.row), JSON.stringify(x.row)));
     total = list.length;
-    body = list.length ? `<div class="tbl-wrap"><table class="mtable audit-table"><thead><tr><th>刪除時間</th><th>資料</th>${multi ? '<th>物件</th>' : ''}<th>內容</th></tr></thead><tbody>
-      ${list.slice(0, auditLimit).map(x => `<tr><td class="nowrap small">${auditTime(x.row.deleted_at)}</td><td class="nowrap">${esc(tableLabel(x.t))}</td>${multi ? `<td class="small">${esc(pName(x.row))}</td>` : ''}
+    body = list.length ? `<div class="tbl-wrap"><table class="mtable audit-table"><thead><tr><th>刪除時間</th><th>刪除者</th><th>資料</th>${multi ? '<th>物件</th>' : ''}<th>內容</th></tr></thead><tbody>
+      ${list.slice(0, auditLimit).map(x => `<tr><td class="nowrap small">${auditTime(x.row.deleted_at)}</td><td class="small audit-user">${esc(who(x))}</td><td class="nowrap">${esc(tableLabel(x.t))}</td>${multi ? `<td class="small">${esc(pName(x.row))}</td>` : ''}
         <td><div>${auditSummary(x.row) || `<span class="muted">${esc(x.row.id)}</span>`}</div>${auditDetail(x.t, x.row)}</td></tr>`).join('')}
       </tbody></table></div>` : '<div class="small muted" style="padding:8px 0">沒有已刪除的資料</div>';
   }
@@ -106,7 +118,7 @@ function renderAudit(){
     ${body}
     ${total > auditLimit ? `<div class="form-actions" style="justify-content:center"><button class="btn sm" data-act="auditMore">再顯示 100 筆（還有 ${total - auditLimit} 筆）</button></div>` : ''}
     <div class="small muted" style="margin-top:8px">${auditView === 'log'
-      ? '每次存檔記下的新增、修改、刪除（最新的在前面）。這台瀏覽器只留最近 5,000 筆；應收明細是程式依合約、抄表算出來的，不記。'
+      ? '每次存檔記下的新增、修改、刪除（最新的在前面），「帳號」是做這個操作的登入帳號。這台瀏覽器只留最近 5,000 筆；應收明細是程式依合約、抄表算出來的，不記。'
       : '刪除的資料不會真的消失，標了刪除時間留在原本的地方（不受異動紀錄筆數的限制）。應收明細是程式算出來的，不列。'}</div>
     <div class="form-actions"><button class="btn" data-act="closeModal">關閉</button></div>`, true);
 }

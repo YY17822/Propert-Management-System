@@ -291,7 +291,13 @@ document.addEventListener('dragover', e => { const z = e.target.closest && e.tar
 document.addEventListener('dragleave', e => { const z = e.target.closest && e.target.closest('#miscDrop'); if(z) z.classList.remove('over'); });
 document.addEventListener('drop', e => { const z = e.target.closest && e.target.closest('#miscDrop'); if(z && writeBlocked()){ e.preventDefault(); return; } if(z){ e.preventDefault(); z.classList.remove('over'); uploadMisc(e.dataTransfer.files); } });
 document.addEventListener('focusin', e => { if(e.target.classList && e.target.classList.contains('tpl-area')) lastTplArea = e.target; });
+// 關閉視窗：按 Esc、點視窗外面的灰色區域（右上角也有 ✕）
+//   點外面：按下和放開都在灰色區域才算（在視窗裡拖曳選字、放開時滑到外面，不會關掉）
+let modalDownOnBackdrop = false;
+document.addEventListener('mousedown', e => { modalDownOnBackdrop = e.target && e.target.id === 'modal'; });
+document.addEventListener('click', e => { if(e.target && e.target.id === 'modal' && modalDownOnBackdrop) closeModal(); modalDownOnBackdrop = false; });
 document.addEventListener('keydown', e => {
+  if(e.key === 'Escape' && !e.isComposing && !$('#modal').classList.contains('hidden')){ closeModal(); return; }   // 打注音選字時的 Esc 不算
   if(e.key === 'Enter' && e.target.id === 'newBillType'){ addBillType(); return; }
   if(e.key === 'Enter' && e.target.id === 'newOpexType'){ addOpexType(); return; }
   if(e.key === 'Enter' && e.target.id === 'newMaintType' && !blockedInput(e.target)){ addMaintType(); return; }

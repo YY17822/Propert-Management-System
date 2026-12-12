@@ -8,6 +8,7 @@
 //   7. 上一版存的資料 → 新版打開、刪除、再開：正常模式
 //   8. 畫面（5b）：全系統設定 → 異動紀錄（最新在前、修改列出欄位、一次 100 筆、依動作／資料／關鍵字篩選）、已刪除的資料；唯讀時也能看
 //   9. 備份、還原（5c）：備份 format 2 含刪掉的資料和異動紀錄；還原時目前有、備份沒有的標記刪除；刪除資料、異動紀錄合併不重複；上一版的備份照樣能還原
+//  10. 異動紀錄的帳號欄、已刪除的資料的刪除者；關閉視窗：Esc（打注音選字時不算）、點視窗外面（在視窗裡按下拖出去不算）、右上角 ✕
 const {JSDOM}=require('jsdom'); const serve=require('./serve'), path=require('path'), fs=require('fs');
 let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  ✘ ')+name, extra); if(!cond) ok=false; };
 const PREV=process.argv[2];
@@ -119,7 +120,7 @@ const PREV=process.argv[2];
   w.eval("chg('#auditAction','delete')");
   check('篩選「刪除」：只剩刪除的（收款＋沖帳），刪掉的收款看得到金額', [...w.document.querySelectorAll('#modalBox .audit-table > tbody > tr')].every(r=>r.textContent.includes('刪除')) && mtxt().includes('收款') && mtxt().includes('$7,500'));
   w.eval("chg('#auditAction','all'); chg('#auditTable','tenants')");
-  check('篩選資料種類：房客', [...w.document.querySelectorAll('#modalBox .audit-table > tbody > tr > td:nth-child(3)')].every(td=>td.textContent.trim()==='房客'));
+  check('篩選資料種類：房客', [...w.document.querySelectorAll('#modalBox .audit-table > tbody > tr > td:nth-child(4)')].every(td=>td.textContent.trim()==='房客'));
   w.eval("chg('#auditTable','all'); chg('#auditQuery','0900-000-000')");
   check('搜尋：電話找到那一筆修改', rows8()===1);
   w.eval("chg('#auditQuery',''); click('[data-act=\"auditView\"][data-v=\"deleted\"]')");
@@ -171,6 +172,40 @@ const PREV=process.argv[2];
     check('重新開啟：正常模式', rr.eval("StoreState.mode")==='normal' && rr.eval("pendingCount()")===0);
     S0.close();
   }
+
+  console.log('\n【10】異動紀錄的帳號欄；關閉視窗（Esc、點視窗外面、右上角 ✕）');
+  w=await boot(); w.eval("loadSample()"); await w.eval('flushSave()');
+  w.eval("click=s=>document.querySelector(s).dispatchEvent(new MouseEvent('click',{bubbles:true}))");
+  const pz=w.eval("data.payments.find(p=>p.tenantId==='s3').id"); w.eval(`deletePayment('${pz}','s3')`); await w.eval('flushSave()');
+  w.eval("openAudit()"); await new Promise(r=>setTimeout(r,50));
+  const heads=()=>[...w.document.querySelectorAll('#modalBox .audit-table > thead th')].map(t=>t.textContent).join();
+  const col2=()=>[...w.document.querySelectorAll('#modalBox .audit-table > tbody > tr > td:nth-child(2)')].map(td=>td.textContent.trim());
+  check('異動紀錄：欄位是 時間、帳號、動作、資料、內容；帳號顯示登入的使用者（本機版：本機使用者）', heads()==='時間,帳號,動作,資料,內容' && col2().length && col2().every(x=>x==='本機使用者'), heads());
+  w.eval("auditQuery='本機使用者'; renderAudit()");
+  check('可以用帳號搜尋', w.document.querySelectorAll('#modalBox .audit-table > tbody > tr').length>0);
+  w.eval("auditQuery=''; auditView='deleted'; renderAudit()");
+  check('已刪除的資料：多一欄「刪除者」（從刪除的異動紀錄找）', heads()==='刪除時間,刪除者,資料,內容' && col2().every(x=>x==='本機使用者'), heads());
+  check('別的帳號（接資料庫後）：顯示使用者表的名稱和信箱；找不到就顯示帳號', w.eval("data.v2.members=[{id:'u2',user_id:'u2',display_name:'小王',email:'w@x.com',active:true}]; auditUser('u2')")==='小王（w@x.com）' && w.eval("auditUser('u9')")==='u9' && w.eval("auditUser(null)")==='—');
+  w.eval("data.v2.members=[]");
+  const shown=()=>!w.document.querySelector('#modal').classList.contains('hidden');
+  const key=(k,comp)=>w.eval(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'${k}',bubbles:true,isComposing:${!!comp}}))`);
+  const press=(downSel,upSel)=>w.eval(`(()=>{ document.querySelector('${downSel}').dispatchEvent(new MouseEvent('mousedown',{bubbles:true})); document.querySelector('${upSel}').dispatchEvent(new MouseEvent('click',{bubbles:true})); })()`);
+  check('（視窗開著）', shown());
+  key('Escape',true);
+  check('打注音選字時按 Esc → 不關', shown());
+  key('Escape');
+  check('按 Esc → 關掉', !shown());
+  w.eval("openAccount('s1')");
+  press('#modalBox','#modal');
+  check('在視窗裡按下、滑到外面放開 → 不關（拖曳選字）', shown());
+  press('#modal','#modal');
+  check('點視窗外面的灰色區域 → 關掉', !shown());
+  w.eval("openAccount('s1')"); press('#modalBox h3','#modalBox h3');
+  check('點視窗裡面 → 不關', shown());
+  w.eval("click('.modal-x')");
+  check('右上角 ✕ → 關掉', !shown());
+  key('Escape');
+  check('沒有開視窗時按 Esc 沒事', !shown() && w.eval("currentPage")==='account');
 
   console.log(ok?'\n全部通過':'\n有失敗'); S.close();
   process.exitCode = ok ? 0 : 1;

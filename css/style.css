@@ -350,3 +350,7 @@ dt{color:var(--muted)} dd{margin:0}
 .audit-table td.nowrap{white-space:nowrap}
 .audit-detail summary{cursor:pointer;color:var(--accent);margin-top:2px}
 .audit-detail table{margin-top:4px}
+/* 關閉視窗的 ✕（固定在畫面右上角）；異動紀錄的帳號欄 */
+.modal-x{position:fixed;top:12px;right:16px;z-index:51;width:36px;height:36px;border-radius:50%;border:1px solid var(--line-strong);background:var(--panel);color:var(--ink);font-size:18px;line-height:1;cursor:pointer;box-shadow:0 4px 12px rgba(47,42,37,.2)}
+.modal-x:hover{color:var(--accent)}
+.audit-table td.audit-user{white-space:nowrap}
