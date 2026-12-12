@@ -12,7 +12,7 @@ AUTH_PROVIDERS.demo = {
   async logout(){ this.user = null; sessionStorage.removeItem('demoUser'); }
 };
 `);
-fs.writeFileSync(TMP+'/js/config.js', fs.readFileSync(TMP+'/js/config.js','utf8').replace("auth: 'local'","auth: 'demo'"));
+fs.writeFileSync(TMP+'/js/config.js', fs.readFileSync(TMP+'/js/config.js','utf8').replace(/\n  auth: [^\n]*/, "\n  auth: 'demo',"));
 fs.writeFileSync(TMP+'/index.html', fs.readFileSync(TMP+'/index.html','utf8').replace('<script src="js/auth/local.js"></script>','<script src="js/auth/local.js"></script>\n<script src="js/auth/demo.js"></script>'));
 process.argv[2]=TMP+'/index.html';
 const {JSDOM,VirtualConsole}=require('jsdom'); const serve=require('./serve'), path=require('path');

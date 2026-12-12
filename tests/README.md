@@ -342,3 +342,8 @@ node tests/audit.test.js [上一版的資料夾]
 - `supabase/gen-sql.js` 依 `js/core/schema.js` 產生 `supabase/schema.sql`（schema `rental_management`）。改了 SCHEMA 要重跑 `node supabase/gen-sql.js`。
 - sql.test.js 檢查：schema.sql 是最新的、每張表和欄位都有、每張表開 RLS、外鍵指向的表先建、anon 沒有權限、只有 legacy_docs 能真的刪除、異動紀錄和使用者名單程式只能讀、應收不記異動、同一棟房號不能重複。
 - SQL 另外在 PostgreSQL 16（模擬 Supabase 的 auth／storage）實際跑過兩次（可重複執行），並驗證：不在名單的帳號讀不到也寫不進、建立者由資料庫填、軟刪除記成「刪除」、只改時間不記異動、程式不能改異動紀錄。
+
+## 第 6 階段 6b：Supabase 登入（sbauth.test.js）
+- 新增 `js/auth/supabase.js`（登入方式 supabase；`sbClient()` 之後存資料也共用）、`js/vendor/supabase.js`（官方程式庫 2.120.0，MIT）。`config.js` 加上 `CONFIG.supabase`（網址、publishable key、schema、bucket）。
+- 試用開關：網址加 `?auth=supabase` 改用 Supabase 登入（記在這台瀏覽器），`?auth=local` 改回。預設仍是 local，其他測試不受影響。
+- sbauth.test.js 用假的 Supabase 程式庫（不連網路）測：預設不用登入、試用開關、密碼錯、不在名單／名單停用（立刻登出）、schema 沒開放、沒建表、連不到（都顯示中文原因、不留下登入狀態）、登入成功（使用者編號＝Supabase 帳號）、重開記得登入、登出、別處登出會重新整理、改回本機。
