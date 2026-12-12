@@ -5,11 +5,13 @@
    設定：登入方式
      'local'    不需要登入（固定一位本機使用者）
      'supabase' 用 Supabase 帳號登入（第 6 階段 6b）
-   試用開關（6b～6c 過渡用，6d 上線時拿掉、直接改成 'supabase'）：
-     網址後面加 ?auth=supabase → 這台瀏覽器改用 Supabase：登入＋資料存在資料庫（記住，之後不用再加）
-     網址後面加 ?auth=local    → 改回不需要登入、資料存在這台瀏覽器（本機的資料還在，不受影響）
+   上線的網址（例如 GitHub Pages）：一律用 Supabase（登入＋資料存在資料庫），不能切回本機
+   開發用（自己電腦開：localhost、127.0.0.1、直接開檔案）：預設本機，可以用開關試 Supabase
+     網址後面加 ?auth=supabase → 這台瀏覽器改用 Supabase（記住，之後不用再加）
+     網址後面加 ?auth=local    → 改回本機（本機的資料還在，不受影響）
    ========================================================= */
-const CONFIG_TRY = (() => {
+const CONFIG_DEV = typeof location === 'undefined' || location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]', ''].includes(location.hostname);
+const CONFIG_TRY = !CONFIG_DEV ? 'supabase' : (() => {
   try{
     const p = new URLSearchParams(location.search).get('auth');
     if(p === 'supabase') localStorage.setItem('cfg:auth', p);

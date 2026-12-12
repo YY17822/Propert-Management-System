@@ -119,8 +119,19 @@ function bannerNotices(){
 }
 
 // 狀態有變就更新（儲存層呼叫）
+// 連線燈號：本機＝灰；資料庫：綠＝正常、黃＝連線中／暫停／衝突、紅＝連不到或存檔失敗
+function connLight(){
+  if(CONFIG.storage === 'local') return ['off', '本機', '資料只存在這台瀏覽器（沒有連線資料庫）'];
+  const c = StoreState.conn, t = c && c.at ? `（${c.at.toLocaleTimeString()} 確認）` : '';
+  if(c && c.ok === false) return ['red', '連線中斷', `連不到 Supabase：${c.error || '請檢查網路'}${t}`];
+  if(StoreState.saveError) return ['red', '存檔失敗', '連得到資料庫，但存檔失敗，自動重試中'];
+  if(StoreState.mode === 'paused' || StoreState.conflict) return ['yellow', '已連線', `已連線 Supabase，但需要你處理上方的提示${t}`];
+  if(!c || c.ok == null) return ['yellow', '連線中', '正在連線 Supabase'];
+  return ['green', '已連線', `已連線 Supabase，資料存在資料庫${t}` + (StoreState.remoteAt ? `\n${StoreState.remoteAt.toLocaleTimeString()} 已載入別的裝置的修改` : '')];
+}
 function renderStatus(){
-  const s = $('#saveStatus'), bar = $('#statusBar');
+  const s = $('#saveStatus'), bar = $('#statusBar'), lt = $('#connLight');
+  if(lt){ if(!data){ lt.innerHTML = ''; } else { const [c, txt, tip] = connLight(); lt.className = 'conn-light ' + c; lt.title = tip; lt.innerHTML = `<i></i><span>${esc(txt)}</span>`; } }
   if(!s || !bar) return;
   if(!data){ s.innerHTML = ''; bar.innerHTML = ''; return; }
   const [cls, text, tip] = statusChip();

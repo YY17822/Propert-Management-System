@@ -162,8 +162,17 @@ const StoreState = {
   saving: false,
   saveError: null,     // 最近一次存檔失敗的錯誤（存成功就清掉）
   conflict: null,      // { table, label, ids, error }：別人先改了
-  lastSavedAt: null
+  lastSavedAt: null,
+  conn: null           // 跟資料庫的連線（本機沒有）：{ ok, at, error }；ok＝null 連線中
 };
+// 實作回報連線狀態（每次跟資料庫來回之後）：有變化才通知畫面
+function setConn(ok, error){
+  const prev = StoreState.conn;
+  StoreState.conn = { ok, at: new Date(), error: ok ? '' : (error || '') };
+  if(!prev || prev.ok !== ok || prev.error !== StoreState.conn.error) notifyStore();
+}
+// 別的地方改了資料：畫面可以決定直接重新讀進來（onExternalData 回傳 true），不行才暫停
+let onExternalData = () => false;
 let onStoreChange = () => {};                 // 畫面在 status.js 設定
 const notifyStore = () => { try{ onStoreChange(); }catch(e){ console.error(e); } };
 const canWrite = () => StoreState.mode === 'normal';
@@ -206,7 +215,7 @@ function auditRow(t, id, action, before, after, at){
 const errText = e => (e && (e.name && e.name !== 'Error' ? e.name + '：' : '') + (e.message || String(e))) || '未知的錯誤';
 
 async function load(){
-  Object.assign(StoreState, { mode:'normal', broken:[], loadedTables:{}, saving:false, saveError:null, conflict:null });
+  Object.assign(StoreState, { mode:'normal', broken:[], loadedTables:{}, saving:false, saveError:null, conflict:null, conn: null });
   confirmed = {};
   storeAdapter = STORAGE_ADAPTERS[CONFIG.storage];
   const fail = (table, e, raw) => StoreState.broken.push({ table, label: tableLabel(table), error: errText(e), raw: raw == null ? null : raw });
@@ -238,6 +247,7 @@ async function load(){
     }
     if(storeAdapter.onExternalChange) storeAdapter.onExternalChange(() => {
       if(StoreState.mode !== 'normal') return;
+      if(onExternalData()) return;                   // 沒有沒存的修改、沒在填表單：直接讀最新的（第 6 階段）
       StoreState.mode = 'paused'; notifyStore();
     });
   }

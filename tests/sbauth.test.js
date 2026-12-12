@@ -87,7 +87,7 @@ const ok = (c, m) => { if(c) pass++; else { fail++; console.log('✗', m); } };
 
   // 【4】登入成功
   w.__sb.mode = 'ok'; await h.login('a@b.c', '1234'); await w.eval('flushSave()');
-  ok(/楊先生/.test(h.txt('#userChip')) && /登出/.test(h.txt('#userChip')), '【4】右上角：' + h.txt('#userChip'));
+  ok(/楊先生/.test(h.txt('#userChip')) && /登出／切換帳號/.test(h.txt('#userChip')), '【4】右上角：' + h.txt('#userChip'));
   ok(w.eval('Auth.currentUser().id') === 'u1' && w.eval('Auth.currentUser().memberId') === 'm1', '【4】使用者編號＝Supabase 帳號（異動紀錄用）');
   ok(w.eval('!!data') && !h.q('#login_email'), '【4】進入程式');
   ok(!w.__reloaded, '【4】登入不會重新整理');
@@ -110,6 +110,20 @@ const ok = (c, m) => { if(c) pass++; else { fail++; console.log('✗', m); } };
   // 【8】?auth=local：改回不用登入
   w = await open('?auth=local', store);
   ok(w.eval('CONFIG.auth') === 'local' && !w.localStorage.getItem('cfg:auth') && !w.document.querySelector('#login_email'), '【8】改回本機');
+
+  // 【9】上線的網址（GitHub Pages）：一律用 Supabase，不能用 ?auth=local 切回本機
+  const vm = require('vm'), cfg = fs.readFileSync(path.join(ROOT, 'js/config.js'), 'utf8');
+  const cfgOf = (href, stored) => { const u = new URL(href), ls = new Map(stored ? [['cfg:auth', stored]] : []);
+    const ctx = { location: { protocol: u.protocol, hostname: u.hostname, search: u.search }, URLSearchParams,
+      localStorage: { getItem: k => ls.has(k) ? ls.get(k) : null, setItem: (k, v) => ls.set(k, v), removeItem: k => ls.delete(k) } };
+    vm.runInNewContext(cfg + '\n;this.out = CONFIG;', ctx); return ctx.out; };
+  let c = cfgOf('https://yy17822.github.io/Propert-Management-System-for-Yuanhou-St./');
+  ok(c.storage === 'supabase' && c.auth === 'supabase', '【9】GitHub Pages：Supabase');
+  c = cfgOf('https://yy17822.github.io/x/?auth=local');
+  ok(c.storage === 'supabase' && c.auth === 'supabase', '【9】GitHub Pages 加 ?auth=local 也還是 Supabase');
+  c = cfgOf('http://127.0.0.1:8080/index.html'); ok(c.storage === 'local', '【9】自己電腦開：預設本機');
+  c = cfgOf('http://localhost:8080/index.html', 'supabase'); ok(c.storage === 'supabase', '【9】自己電腦開、開過開關：Supabase');
+  c = cfgOf('file:///Users/yang/x/index.html'); ok(c.storage === 'local', '【9】直接開檔案：預設本機');
 
   const js = errs.filter(e => !e.startsWith('ALERT'));
   ok(js.length === 0, 'JS 錯誤：' + js.slice(0, 2).join(' / '));

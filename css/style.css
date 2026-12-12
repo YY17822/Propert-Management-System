@@ -354,3 +354,13 @@ dt{color:var(--muted)} dd{margin:0}
 .modal-x{position:fixed;top:12px;right:16px;z-index:51;width:36px;height:36px;border-radius:50%;border:1px solid var(--line-strong);background:var(--panel);color:var(--ink);font-size:18px;line-height:1;cursor:pointer;box-shadow:0 4px 12px rgba(47,42,37,.2)}
 .modal-x:hover{color:var(--accent)}
 .audit-table td.audit-user{white-space:nowrap}
+
+/* 連線燈號（第 6 階段） */
+.conn-light{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);white-space:nowrap;flex-shrink:0;cursor:default}
+.conn-light:empty{display:none}
+.conn-light i{width:10px;height:10px;border-radius:50%;background:#b9b0a4;box-shadow:0 0 0 2px rgba(0,0,0,.06)}
+.conn-light.green i{background:#2f9e44;box-shadow:0 0 0 3px rgba(47,158,68,.18)}
+.conn-light.yellow i{background:#e0a100;box-shadow:0 0 0 3px rgba(224,161,0,.18)}
+.conn-light.red i{background:#d64545;box-shadow:0 0 0 3px rgba(214,69,69,.2)}
+.conn-light.red span{color:#d64545;font-weight:600}
+@media (max-width:600px){ .conn-light span{display:none} }

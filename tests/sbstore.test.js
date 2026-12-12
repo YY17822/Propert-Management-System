@@ -231,11 +231,26 @@ const snap = w => JSON.parse(w.eval(`JSON.stringify(Object.fromEntries(Object.en
   ok(DB.tables.change_log.slice(-1)[0].client === A.eval('SB_CLIENT_ID'), '【12】變動記錄記的是 A 的識別');
   await focus(A);
   ok(A.eval('StoreState.mode') === 'normal', '【12】自己存的不會讓自己暫停');
+  B.eval("currentPage='tenant';render()");
+  await focus(B); await B.eval('flushSave()');
+  ok(B.eval('StoreState.mode') === 'normal' && B.eval(`data.tenants.find(t => t.id === '${k0}').note`) === 'A改的', '【12】A 改了 → B 切回視窗時自動讀進最新的：' + B.eval('StoreState.mode'));
+  ok(B.eval('currentPage') === 'tenant' && !!B.eval('StoreState.remoteAt'), '【12】畫面停在原本那一頁、記下載入時間');
+  ok(B.eval('connLight()[0]') === 'green' && /別的裝置的修改/.test(B.eval('connLight()[2]')), '【12】綠燈，滑過去看得到「已載入別的裝置的修改」');
+  // B 正在填表單：不自動讀（避免填到一半被換掉），改成暫停
+  A.eval(`data.tenants[0].note = 'A又改'`); await saveOf(A);
+  B.eval(`openModal('<div>填表單中</div>')`);
   await focus(B);
-  ok(B.eval('StoreState.mode') === 'paused', '【12】A 改了 → B 切回視窗時暫停：' + B.eval('StoreState.mode'));
+  ok(B.eval('StoreState.mode') === 'paused', '【12】開著表單 → 暫停：' + B.eval('StoreState.mode'));
   ok(/別的裝置/.test(B.eval('statusChip()[2]')), '【12】提示「別的裝置」：' + B.eval('statusChip()[2]'));
+  ok(B.eval('connLight()[0]') === 'yellow', '【12】暫停時黃燈');
   B.eval(`data.tenants[0].note = 'B想改'`); B.eval('save()'); await B.eval('flushSave()');
-  ok(dbRow('tenants', k0).note === 'A改的', '【12】暫停時 B 不會存');
+  ok(dbRow('tenants', k0).note === 'A又改', '【12】暫停時 B 不會存');
+  // 有沒存的修改：也不自動讀
+  let B2 = await open();
+  A.eval(`data.tenants[0].note = 'A第三次'`); await saveOf(A);
+  B2.eval(`data.tenants[data.tenants.length - 1].note = 'B2還沒存'`);   // 改了但還沒呼叫存檔
+  await focus(B2);
+  ok(B2.eval('StoreState.mode') === 'paused' && B2.eval('pendingCount()') > 0, '【12】有沒存的修改 → 暫停（不會把修改洗掉）');
   // 存檔前檢查：還沒發現（沒切回視窗）就改了同一筆
   let C = await open(); A = await open();
   const k1 = A.eval('data.tenants[1].id');
@@ -275,9 +290,24 @@ const snap = w => JSON.parse(w.eval(`JSON.stringify(Object.fromEntries(Object.en
   ok(!H.eval('StoreState.saveError') && H.eval('StoreState.mode') === 'normal', '【12】沒有變動記錄也能存');
   DB.noChangeLog = false;
 
+  // 【13】連線燈號
+  let L = await open();
+  ok(L.eval('connLight()[0]') === 'green' && L.eval('connLight()[1]') === '已連線', '【13】正常：綠燈「已連線」');
+  ok(L.document.querySelector('#connLight.green') && /已連線/.test(L.document.querySelector('#connLight').textContent), '【13】右上角有燈號');
+  L.eval(`(() => { const c = sbClient(), f = window.__of = c.from; c.from = t => { const q = f.call(c, t); const bad = { then(r, j){ return Promise.resolve({ data: null, error: { message: 'Failed to fetch' } }).then(r, j); } };
+    ['order', 'gt', 'limit', 'in', 'eq', 'range', 'select'].forEach(k => { bad[k] = () => bad; }); q.select = () => bad; return q; }; })()`);
+  await focus(L);
+  ok(L.eval('connLight()[0]') === 'red' && /連線中斷/.test(L.eval('connLight()[1]')), '【13】連不到：紅燈「連線中斷」：' + L.eval('connLight()'));
+  L.eval(`sbClient().from = window.__of`);
+  await focus(L);
+  ok(L.eval('connLight()[0]') === 'green', '【13】恢復：綠燈');
+  L.dispatchEvent(new L.Event('offline'));
+  ok(L.eval('connLight()[0]') === 'red' && /沒有網路/.test(L.eval('connLight()[2]')), '【13】裝置沒網路：紅燈');
+
   // 【11】改回本機：本機的資料不受影響
   w = await open('?auth=local');
   ok(w.eval('CONFIG.storage') === 'local' && !w.document.querySelector('#login_email'), '【11】改回本機');
+  ok(w.eval('connLight()[0]') === 'off' && w.eval('connLight()[1]') === '本機', '【11】本機：灰燈「本機」');
 
   const js = errs.filter(e => !/Not implemented/.test(e));
   ok(js.length === 0, 'JS 錯誤：' + js.slice(0, 3).join(' / '));

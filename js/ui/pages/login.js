@@ -36,5 +36,5 @@ async function doLogout(){
 function renderUserChip(){
   const u = Auth.currentUser();
   $('#userChip').innerHTML = u ? `<span title="${esc(u.email || '')}">👤 ${esc(u.name || u.email)}</span>`
-    + (Auth.requiresLogin() ? ` <a class="user-logout" data-act="logout">登出</a>` : '') : '';
+    + (Auth.requiresLogin() ? ` <a class="user-logout" data-act="logout" title="登出後可以用別的帳號登入">登出／切換帳號</a>` : '') : '';
 }

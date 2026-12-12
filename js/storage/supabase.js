@@ -9,8 +9,9 @@
      ・異動紀錄：資料庫自己記（trigger），程式寫的不送（serverAudit）
      ・讀回來的每一筆整理成跟本機存的一樣：拿掉空的欄位、資料庫自己加的欄位（seq、建立者…），時間統一格式
    別的裝置（或分頁）同時在用：
-     ・別處改了就暫停：資料庫的變動記錄（change_log）記下每次寫入是哪個分頁（SB_CLIENT_ID）；
-       切回這個視窗、每 30 秒看一次，有別的分頁寫過 → 通知儲存層暫停（畫面請使用者重新整理）
+     ・別處改了：資料庫的變動記錄（change_log）記下每次寫入是哪個分頁（SB_CLIENT_ID）；
+       切回這個視窗、每 15 秒看一次，有別的分頁寫過 → 通知儲存層（沒有沒存的修改就直接讀最新的，不然暫停請使用者重新整理）
+     ・連線狀態：每次跟資料庫來回後回報（setConn），畫面的燈號依它顯示；定時檢查也順便確認連線
        沒有分頁識別的（例如在 SQL Editor 直接改）不算：靠下面的存檔前檢查保護
      ・存檔前檢查：記住每一筆「這台上次看到的內容」（known）；寫入前先讀資料庫現在的內容，
        別處改過、而且跟這次要寫的不一樣 → 不寫，丟出衝突（畫面讓使用者選「重新載入」或「用我的覆蓋」）
@@ -20,7 +21,7 @@ const SB_PAGE = 1000, SB_CHUNK = 500, SB_ID_CHUNK = 200;
 const SB_SERVER_COLS = ['seq', 'created_by', 'updated_by'];          // 資料庫自己填的
 const SB_KEEP_TIMES = new Set(['notes']);
 const SB_READ_ONLY = new Set(['audit_log', 'members']);
-const SB_WATCH_MS = 30000;           // 程式只能讀：異動紀錄由資料庫記、使用者名單在 Supabase 後台管理（寫了會被拒絕，所以不送）                              // 這些表的 created_at／updated_at 是資料本身（筆記的建立、修改日）
+const SB_WATCH_MS = 15000;           // 程式只能讀：異動紀錄由資料庫記、使用者名單在 Supabase 後台管理（寫了會被拒絕，所以不送）                              // 這些表的 created_at／updated_at 是資料本身（筆記的建立、修改日）
 
 function sbFail(error, t, what){
   const e = new Error(`${tableLabel(t)}${what}失敗：${sbErrorText(error)}`);
@@ -55,7 +56,8 @@ STORAGE_ADAPTERS.supabase = {
     const out = [];
     for(let from = 0; ; from += SB_PAGE){
       const { data, error } = await sbClient().from(t).select('*').order('seq', { ascending: true }).range(from, from + SB_PAGE - 1);
-      if(error) throw sbFail(error, t, '讀取');
+      if(error){ setConn(false, sbErrorText(error)); throw sbFail(error, t, '讀取'); }
+      setConn(true);
       out.push(...(data || []));
       if(!data || data.length < SB_PAGE) return out;
     }
@@ -90,7 +92,7 @@ STORAGE_ADAPTERS.supabase = {
     const mine = this.known[t] || new Map(), ids = rows.map(r => r.id), now = new Map();
     for(let i = 0; i < ids.length; i += SB_ID_CHUNK){
       const { data, error } = await sbClient().from(t).select('*').in('id', ids.slice(i, i + SB_ID_CHUNK));
-      if(error) throw sbFail(error, t, '讀取');
+      if(error){ setConn(false, sbErrorText(error)); throw sbFail(error, t, '讀取'); }
       (data || []).forEach(r => now.set(r.id, this.clean(t, r)));
     }
     return rows.filter(r => {
@@ -119,7 +121,8 @@ STORAGE_ADAPTERS.supabase = {
     const clean = rows.map(r => { const o = {}; keys.forEach(k => { o[k] = r[k] === undefined ? null : r[k]; }); return o; });
     for(let i = 0; i < clean.length; i += SB_CHUNK){
       const { data, error } = await sbClient().from(t).upsert(clean.slice(i, i + SB_CHUNK), { onConflict: 'id', defaultToNull: true }).select('*');
-      if(error) throw sbFail(error, t, '存檔');
+      if(error){ setConn(false, sbErrorText(error)); throw sbFail(error, t, '存檔'); }
+      setConn(true);
       this.remember(t, data || []);                  // 存進去的樣子（資料庫補上的欄位也算）＝這台最新看到的
     }
   },
@@ -130,17 +133,23 @@ STORAGE_ADAPTERS.supabase = {
     for(let i = 0; i < ids.length; i += SB_ID_CHUNK){
       const part = ids.slice(i, i + SB_ID_CHUNK), q = sbClient().from(t);
       const { data, error } = t === 'legacy_docs' ? await q.delete().in('id', part) : await q.update({ deleted_at: at }).in('id', part).select('*');
-      if(error) throw sbFail(error, t, '刪除');
+      if(error){ setConn(false, sbErrorText(error)); throw sbFail(error, t, '刪除'); }
+      setConn(true);
       if(t !== 'legacy_docs') this.remember(t, data || []);
     }
   },
 
   // 別處改了資料：切回這個視窗時、每 30 秒看一次變動記錄
   async checkChanges(){
-    if(this.lastSeen == null) return false;
+    if(this.lastSeen == null){                       // 沒有變動記錄：只確認連線
+      const { error } = await sbClient().from('properties').select('id').limit(1);
+      setConn(!error, error && sbErrorText(error));
+      return false;
+    }
     let foreign = false;
     for(let page = 0; page < 20; page++){
       const { data, error } = await sbClient().from('change_log').select('id, client').gt('id', this.lastSeen).order('id', { ascending: true }).limit(200);
+      setConn(!error, error && sbErrorText(error));
       if(error || !data || !data.length) break;
       this.lastSeen = data[data.length - 1].id;
       if(data.some(r => r.client && r.client !== SB_CLIENT_ID)) foreign = true;
@@ -151,12 +160,14 @@ STORAGE_ADAPTERS.supabase = {
   onExternalChange(cb){
     clearInterval(this.watchTimer);
     const check = () => { if(document.visibilityState === 'hidden') return;
-      this.checkChanges().then(f => { if(f) cb('change_log'); }).catch(() => {}); };
+      this.checkChanges().then(f => { if(f) cb('change_log'); }).catch(e => setConn(false, sbErrorText(e))); };
     this.watchTimer = setInterval(check, SB_WATCH_MS);
     if(!this.watching){                              // 只加一次（重新登入會再呼叫）
       this.watching = true;
       document.addEventListener('visibilitychange', () => this._check && this._check());
       window.addEventListener('focus', () => this._check && this._check());
+      window.addEventListener('offline', () => setConn(false, '這台裝置沒有網路'));
+      window.addEventListener('online', () => this._check && this._check());
     }
     this._check = check;
   },

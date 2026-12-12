@@ -322,6 +322,23 @@ async function startApp(){
   renderStatus();
   if(StoreState.broken.length) showLoadError();     // 有資料讀不進來：說明發生什麼事、讓使用者選
 }
+// 別的裝置改了資料（資料庫模式）：可以的話直接讀最新的，畫面停在原本那一頁
+//   有沒存的修改、正在存、開著表單（可能填到一半）：不自動讀，改成暫停請使用者決定
+let refreshing = false;
+onExternalData = () => {
+  if(CONFIG.storage === 'local' || !data || refreshing) return false;
+  if(pendingCount() || StoreState.saving || !$('#modal').classList.contains('hidden')) return false;
+  refreshing = true;
+  (async () => {
+    try{
+      const d = await load();
+      data = d; loadCurrentProperty();
+      render(); renderStatus();
+      StoreState.remoteAt = new Date(); renderStatus();
+    }finally{ refreshing = false; }
+  })();
+  return true;
+};
 window.appReady = (async () => {
   if(Auth && CONFIG.auth !== 'local') renderLoading('連線中…');
   try{ await Auth.init(); }
