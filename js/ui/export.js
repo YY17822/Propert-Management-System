@@ -47,9 +47,33 @@ function addSheet(wb, name, headers, rows, moneyCols = []){
   });
   return ws;
 }
-// 每月收支（某一種看法）：月份 × 房租、水電、其他收入、支出各類
-function monthRows(basis){
-  const list = reportEntries(basis, (data.properties || []).map(p => p.id)).filter(   // 全部物件合計（第 5 階段再依物件分開）
+/* ---------------------------------------------------------
+   依物件匯出（第 5 階段 5d）：pids＝要匯出哪幾棟（沒給＝全部）
+     帳款總覽、應收明細、每月收支只算那幾棟；好幾棟時帳款加「物件」欄、每月收支每棟一張＋合計
+     原始資料表：有物件欄的表只留那幾棟；跟著合約、電表、收款、支出付款的子表（調價、續約、抄表、沖帳）跟著留
+       銀行帳戶、對帳、筆記本、檔案是全部物件共用的，照樣全部匯出
+   --------------------------------------------------------- */
+const allPids = () => (data.properties || []).map(p => p.id);
+const PARENT_OF = { lease_rate_changes: [['lease_id', 'leases']], lease_events: [['lease_id', 'leases']], meter_readings: [['meter_id', 'meters']],
+  payment_allocations: [['payment_id', 'payments'], ['refund_id', 'refunds']], expense_allocations: [['expense_payment_id', 'expense_payments']] };
+function tablesOfProps(tables, pids){
+  if(allPids().every(id => pids.includes(id))) return tables;   // 全部物件：不用篩
+  const out = {};
+  Object.entries(tables).forEach(([t, rows]) => {
+    if(t === 'properties') out[t] = rows.filter(r => pids.includes(r.id));
+    else if(SCHEMA[t] && SCHEMA[t].prop) out[t] = rows.filter(r => pids.includes(r.property_id));
+    else if(!PARENT_OF[t]) out[t] = rows;
+  });
+  Object.entries(PARENT_OF).forEach(([t, refs]) => {
+    if(!tables[t]) return;
+    const ok = refs.map(([k, p]) => [k, new Set((out[p] || []).map(r => r.id))]);
+    out[t] = tables[t].filter(r => ok.some(([k, ids]) => r[k] != null && ids.has(r[k])));
+  });
+  return Object.fromEntries(Object.keys(tables).map(t => [t, out[t] || []]));   // 照原本的表順序
+}
+// 每月收支（某一種看法）：月份 × 房租、水電、其他收入、支出各類；pids：哪幾棟（沒給＝全部物件合計）
+function monthRows(basis, pids){
+  const list = reportEntries(basis, pids || allPids()).filter(
     e => e.date && e.date <= today()), byM = {};
   list.forEach(e => { const m = e.date.slice(0, 7); (byM[m] = byM[m] || []).push(e); });
   return Object.keys(byM).sort().map(m => {
@@ -59,14 +83,19 @@ function monthRows(basis){
     return [m, rent, util, other, inc, ...exp, out, inc - out];
   });
 }
-function buildExportWorkbook(){
+function buildExportWorkbook(pids){
+  pids = pids && pids.length ? pids : allPids();
   return withCalcCache(() => {
     const wb = new ExcelJS.Workbook(); wb.creator = '園後街套房管理'; wb.created = new Date();
-    const tables = dataTables();             // 原始資料：新架構的資料表（跟備份一樣）
+    const R = propOf(), multi = pids.length > 1, pName = id => (propertyById(id) || {}).name || id;
+    const someProps = allPids().length > 1;                                    // 有好幾棟：說明寫匯出了哪幾棟
+    const tenants = data.tenants.filter(t => pids.includes(R.tenant(t)));
+    const tables = tablesOfProps(dataTables(), pids);   // 原始資料：新架構的資料表（跟備份一樣），只留這幾棟的
     const sheetOrder = SCHEMA_TABLES.filter(t => (tables[t] || []).length || !['charges','payment_allocations','members','audit_log','legacy_docs'].includes(t));
     // 說明
     addSheet(wb, '說明', ['項目', '內容'], [
       ['匯出時間', new Date().toLocaleString()], ['程式版本', 'v' + APP_VERSION],
+      ...(someProps ? [['物件', pids.map(pName).join('、') + (multi ? '（帳款總覽、應收明細有「物件」欄；每月收支有合計和每棟各一張）' : '')]] : []),
       ['用途', '給人看的帳務資料。要還原到程式，請用「匯出備份（JSON）」的檔案。'],
       ['帳款總覽、應收明細', '依匯出當天計算：「到期」＝應收日在今天或之前'],
       ['每月收支', '權責（按月攤提）、現金（實收實付）兩種看法，算到今天為止'],
@@ -76,21 +105,28 @@ function buildExportWorkbook(){
     ]);
     // 帳款總覽
     const stateText = t => t.archived ? '歷史房客' : t.roomId ? '住在 ' + roomCode(t.roomId) : (STATE_TAG[tenantState(t)] || '');
-    addSheet(wb, '帳款總覽', ['房號', '姓名', '狀態', '到期應收', '已收（已扣退款）', '尚欠', '預收', '押金', '押金已收', '押金已退還'],
-      data.tenants.map(t => { const a = accountOf(t), dep = a.items.filter(i => i.deposit);
-        return [roomCode(lastRoomOf(t)), t.name, stateText(t), a.dueTotal, a.paid, Math.max(0, a.balance), Math.max(0, -a.balance),
+    const pc = t => multi ? [pName(R.tenant(t))] : [], ph = multi ? ['物件'] : [], sh = k => multi ? k + 1 : k;   // 好幾棟：最前面加「物件」欄
+    addSheet(wb, '帳款總覽', [...ph, '房號', '姓名', '狀態', '到期應收', '已收（已扣退款）', '尚欠', '預收', '押金', '押金已收', '押金已退還'],
+      tenants.map(t => { const a = accountOf(t), dep = a.items.filter(i => i.deposit);
+        return [...pc(t), roomCode(lastRoomOf(t)), t.name, stateText(t), a.dueTotal, a.paid, Math.max(0, a.balance), Math.max(0, -a.balance),
                 dep.reduce((x, i) => x + (i.origAmount ?? i.amount), 0), dep.reduce((x, i) => x + (i.refunded ? i.origAmount : i.covered), 0),
-                dep.filter(i => i.refunded).map(i => i.refunded).join('、')]; }), [3,4,5,6,7,8]);
+                dep.filter(i => i.refunded).map(i => i.refunded).join('、')]; }), [3,4,5,6,7,8].map(sh));
     // 應收明細
     const now = today();
-    addSheet(wb, '應收明細', ['房客', '房號', '應收日', '項目', '說明', '金額', '已收', '未收', '已到期'],
-      data.tenants.flatMap(t => accountOf(t).items.map(i => [t.name, roomCode((leaseById(i.leaseId) || {}).roomId || lastRoomOf(t)), i.due, i.type, i.desc,
-        i.amount, i.covered, i.amount - i.covered, i.due <= now ? '是' : ''])), [5,6,7]);
+    addSheet(wb, '應收明細', [...ph, '房客', '房號', '應收日', '項目', '說明', '金額', '已收', '未收', '已到期'],
+      tenants.flatMap(t => accountOf(t).items.map(i => [...pc(t), t.name, roomCode((leaseById(i.leaseId) || {}).roomId || lastRoomOf(t)), i.due, i.type, i.desc,
+        i.amount, i.covered, i.amount - i.covered, i.due <= now ? '是' : ''])), [5,6,7].map(sh));
     // 每月收支
     const mh = ['月份', '房租', '水電收入', '其他收入', '收入合計', ...expKinds().map(([, n]) => n), '支出合計', '淨額'];
     const mcols = mh.map((_, k) => k).slice(1);
-    addSheet(wb, '每月收支（權責）', mh, monthRows('accrual'), mcols);
-    addSheet(wb, '每月收支（現金）', mh.map(h => h === '其他收入' ? '其他收入／預收' : h), monthRows('cash'), mcols);
+    const mhCash = mh.map(h => h === '其他收入' ? '其他收入／預收' : h);
+    addSheet(wb, '每月收支（權責）', mh, monthRows('accrual', pids), mcols);             // 好幾棟：這張是合計
+    addSheet(wb, '每月收支（現金）', mhCash, monthRows('cash', pids), mcols);
+    if(multi) pids.forEach(id => {                                                   // 每棟各一張
+      const nm = String(pName(id)).replace(/[:\\/?*\[\]]/g, '／');
+      addSheet(wb, ('權責－' + nm).slice(0, 31), mh, monthRows('accrual', [id]), mcols);
+      addSheet(wb, ('現金－' + nm).slice(0, 31), mhCash, monthRows('cash', [id]), mcols);
+    });
     // 原始資料表
     sheetOrder.forEach(t => {
       const rows = tables[t] || [];
@@ -104,10 +140,25 @@ function exportJson(){
   const name = downloadBackup();
   alert(`已下載「${name}」。\n\n這是完整的備份，之後可以用來還原。建議電腦和雲端硬碟各存一份。`);
 }
-async function exportExcel(){
+// 匯出 Excel：有好幾棟時先選「目前這棟」或「全部物件」
+function exportExcel(){
+  if((data.properties || []).length < 2) return exportExcelOf(allPids());
+  const p = currentProperty();
+  openModal(`
+    <h3>匯出 Excel</h3>
+    <div class="small muted" style="margin:4px 0 12px">要匯出哪些物件？銀行帳戶、對帳、筆記本是全部物件共用的，兩種都會完整匯出。</div>
+    <div class="exp-pick" style="display:grid;gap:8px">
+      <button class="btn" data-act="exportExcelScope" data-v="current">🏠 目前這棟：${esc(p.name)}</button>
+      <button class="btn" data-act="exportExcelScope" data-v="all">🌐 全部物件（${data.properties.map(x => esc(x.name)).join('、')}）：帳款加「物件」欄，每月收支有合計和每棟各一張</button>
+    </div>
+    <div class="form-actions"><button class="btn" data-act="closeModal">取消</button></div>`);
+}
+async function exportExcelOf(pids){
+  closeModal();
   try{
     await loadExcelJS();
-    const wb = buildExportWorkbook(), buf = await wb.xlsx.writeBuffer(), name = `套房管理_匯出_${stampName()}.xlsx`;
+    const tag = (data.properties || []).length < 2 ? '' : pids.length > 1 ? '全部物件_' : String((propertyById(pids[0]) || {}).name || '').replace(/[\\/:*?"<>|]/g, '') + '_';
+    const wb = buildExportWorkbook(pids), buf = await wb.xlsx.writeBuffer(), name = `套房管理_匯出_${tag}${stampName()}.xlsx`;
     downloadBlob(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), name);
   }catch(e){ console.error(e); alert('匯出 Excel 失敗：' + (e.message || e) + '\n\n可以先用「匯出備份（JSON）」保存資料。'); }
 }

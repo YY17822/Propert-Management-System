@@ -165,7 +165,9 @@ const PREV=process.argv[2];
     const S0=await serve(path.resolve(PREV));
     const o=await boot(S0); o.eval("loadSample(); data.tenants.find(t=>t.id==='s1').phone='0911-舊備份'"); await o.eval('flushSave()');
     const oldBk=JSON.parse(o.eval("JSON.stringify(buildBackup())"));
-    check('（上一版的備份沒有 format）', oldBk.format===undefined);
+    // 舊格式的備份（5c 以前）：沒有 format、沒有刪掉的資料和異動紀錄；上一版已經是新格式的話，拿掉這幾樣當成舊備份
+    delete oldBk.format; delete oldBk.tables.audit_log; Object.keys(oldBk.tables).forEach(t => { oldBk.tables[t] = oldBk.tables[t].filter(r => !r.deleted_at); });
+    check('（舊格式的備份：沒有 format、沒有異動紀錄）', oldBk.format===undefined && !oldBk.tables.audit_log);
     w.eval(`pendingRestore={ b:${JSON.stringify(oldBk)}, name:'舊備份.json' }`); await w.eval("doRestore()");
     check('上一版的備份照樣能還原；目前有、備份沒有的標記刪除', w.eval("StoreState.mode")==='normal' && w.eval("data.tenants.find(t=>t.id==='s1').phone")==='0911-舊備份' && !!(table(w,'tenants').find(t=>t.id==='ZZ')||{}).deleted_at);
     const rr=await boot(S, dump(w));

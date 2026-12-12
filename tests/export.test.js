@@ -145,5 +145,45 @@ let ok=true; const check=(name,cond,extra='')=>{ console.log((cond?'  ✔ ':'  �
   check('存檔後銀行帳戶表有帳號和期初', ba5.account_no==='999-888-777' && ba5.opening_balance===12345, JSON.stringify(ba5));
   const r6=await bootWith(storeOf(r5));
   check('重新開啟還在', r6.eval('receivingAccount().accountNo')==='999-888-777' && r6.eval('bankOf().openingBalance')===12345);
+
+  console.log('\n【依物件匯出 Excel（第 5 階段 5d）】');
+  const x=await bootWith({}); x.eval("loadSample(); addSampleProperty(); save()");
+  const names5=[]; x.HTMLAnchorElement.prototype.click=function(){ names5.push(this.download); }; x.URL.createObjectURL=()=>'blob:x'; x.URL.revokeObjectURL=()=>{};
+  await x.eval("loadExcelJS()");
+  const wbOf=async pids=>{ const b=new ExcelJS.Workbook(); await b.xlsx.load(Buffer.from(await x.eval(`buildExportWorkbook(${JSON.stringify(pids)}).xlsx.writeBuffer()`))); return b; };
+  const rowsIn=(b,n)=>{ const out=[]; const ws=b.getWorksheet(n); if(!ws) return null; ws.eachRow(r=>out.push(r.values.slice(1))); return out; };
+  const P1=x.eval("data.properties[0].id"), p1T=x.eval(`data.tenants.filter(t=>propOf().tenant(t)==='${P1}').map(t=>t.name)`), p2T=['李大同','吳小美','黃志明'];
+  x.eval("currentPage='settings'; settingsView='system'; render(); click('[data-act=\"exportExcel\"]')");
+  check('兩棟：按匯出 Excel 先選目前這棟或全部物件', !!x.document.querySelector('#modalBox [data-act="exportExcelScope"][data-v="current"]') && !!x.document.querySelector('#modalBox [data-act="exportExcelScope"][data-v="all"]'));
+  x.eval("closeModal()");
+  let b1=await wbOf([P1]);
+  const ov1=rowsIn(b1,'帳款總覽');
+  check('只匯出園後街：帳款總覽只有園後街的房客、沒有「物件」欄', ov1[0][0]==='房號' && ov1.slice(1).every(r=>p1T.includes(r[1])) && ov1.length-1===p1T.length);
+  check('應收明細沒有中正路的房客', rowsIn(b1,'應收明細').slice(1).every(r=>!p2T.includes(r[0])));
+  check('說明寫匯出了哪一棟；每月收支只有兩張（不分棟）', rowsIn(b1,'說明').some(r=>r[0]==='物件'&&r[1]==='園後街') && b1.worksheets.filter(s=>/每月收支|^權責|^現金/.test(s.name)).length===2);
+  check('原始資料：房客、租約、收款、電表、設備只有園後街的', rowsIn(b1,'房客').length-1===p1T.length && rowsIn(b1,'物件').length===2
+    && !rowsIn(b1,'租約').slice(1).some(r=>r.includes('L_c1')) && !rowsIn(b1,'收款').slice(1).some(r=>r.includes('cp1')) && !rowsIn(b1,'設備').slice(1).some(r=>r.includes('中正路熱水器')));
+  check('跟著合約、電表的子表也篩選：抄表沒有中正路的', !rowsIn(b1,'抄表').slice(1).some(r=>String(r[0]).includes('b101')||String(r[0]).includes('rm2_')) && rowsIn(b1,'抄表').length-1===x.eval(`dataTables().meter_readings.filter(m=>dataTables().meters.find(t=>t.id===m.meter_id).property_id==='${P1}').length`));
+  check('銀行帳戶是共用的：兩個帳戶都在', rowsIn(b1,'銀行帳戶').length-1===2);
+  let bAll=await wbOf([P1,'P2']);
+  const ovA=rowsIn(bAll,'帳款總覽');
+  check('全部物件：帳款總覽第一欄「物件」、兩棟的房客都有', ovA[0][0]==='物件' && ovA.some(r=>r[0]==='中正路'&&r[2]==='李大同') && ovA.some(r=>r[0]==='園後街'&&r[2]==='王小明'));
+  check('金額欄的千分位跟著往後移一欄', bAll.getWorksheet('帳款總覽').getColumn(5).numFmt==='#,##0' && bAll.getWorksheet('應收明細').getColumn(7).numFmt==='#,##0');
+  const mT=rowsIn(bAll,'每月收支（權責）'), mA=rowsIn(bAll,'權責－園後街'), mB=rowsIn(bAll,'權責－中正路');
+  const netOf=rs=>rs.slice(1).reduce((a,r)=>a+r[r.length-1],0);
+  check('每月收支：合計一張＋每棟各一張（權責、現金）；合計＝兩棟相加', !!mA && !!mB && !!rowsIn(bAll,'現金－園後街') && !!rowsIn(bAll,'現金－中正路') && Math.abs(netOf(mT)-netOf(mA)-netOf(mB))<=mT.length*2, [netOf(mT),netOf(mA),netOf(mB)].join());
+  check('全部物件的原始資料：兩棟的房客都在', rowsIn(bAll,'房客').length-1===x.eval("data.tenants.length"));
+  x.eval("setCurrentProperty('P2')");
+  const b2=await wbOf(['P2']);
+  check('只匯出中正路：帳款總覽只有中正路的 3 位；每月收支跟程式算的一樣', rowsIn(b2,'帳款總覽').length-1===3 && JSON.stringify(rowsIn(b2,'每月收支（權責）').slice(1))===JSON.stringify(x.eval("monthRows('accrual',['P2'])")));
+  x.eval("click('[data-act=\"exportExcel\"]')"); x.eval("click('#modalBox [data-act=\"exportExcelScope\"][data-v=\"current\"]')");
+  for(let i=0;i<60 && names5.length<1;i++) await new Promise(r=>setTimeout(r,100));
+  x.eval("click('[data-act=\"exportExcel\"]')"); x.eval("click('#modalBox [data-act=\"exportExcelScope\"][data-v=\"all\"]')");
+  for(let i=0;i<60 && names5.length<2;i++) await new Promise(r=>setTimeout(r,100));
+  check('檔名：目前這棟加物件名稱、全部加「全部物件」', /^套房管理_匯出_中正路_\d{8}_\d{4}\.xlsx$/.test(names5[0]||'') && /^套房管理_匯出_全部物件_/.test(names5[1]||''), names5.join(' / '));
+  const x1=await bootWith({}); x1.eval("loadSample()"); const n1=[]; x1.HTMLAnchorElement.prototype.click=function(){ n1.push(this.download); }; x1.URL.createObjectURL=()=>'blob:x'; x1.URL.revokeObjectURL=()=>{};
+  x1.eval("exportExcel()"); for(let i=0;i<60 && n1.length<1;i++) await new Promise(r=>setTimeout(r,100));
+  check('只有一棟：不用選、檔名跟以前一樣、說明沒有「物件」那一列', /^套房管理_匯出_\d{8}_\d{4}\.xlsx$/.test(n1[0]||'') && x1.document.querySelector('#modal').classList.contains('hidden')
+    && (await (async()=>{ await x1.eval("loadExcelJS()"); const b=new ExcelJS.Workbook(); await b.xlsx.load(Buffer.from(await x1.eval("buildExportWorkbook().xlsx.writeBuffer()"))); return !rowsIn(b,'說明').some(r=>r[0]==='物件') && rowsIn(b,'帳款總覽')[0][0]==='房號'; })()), n1.join());
   console.log(ok?'\n全部通過':'\n有失敗'); S.close(); process.exit(ok?0:1);
 })();

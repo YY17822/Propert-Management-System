@@ -35,6 +35,7 @@ const ACTIONS = {
   backup:       () => downloadBackup(),
   exportJson:   () => exportJson(),
   exportExcel:  () => exportExcel(),
+  exportExcelScope: el => exportExcelOf(el.dataset.v === 'all' ? allPids() : [curPid()]),   // 好幾棟：匯出目前這棟／全部（5d）
   restoreBackup:() => pickRestoreFile(),
   doRestore:    () => doRestore(),
   viewOnly:     () => closeModal(),
