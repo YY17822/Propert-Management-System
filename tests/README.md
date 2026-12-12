@@ -362,3 +362,11 @@ node tests/audit.test.js [上一版的資料夾]
 - sbauth.test【9】：GitHub Pages 一律 Supabase、`?auth=local` 也一樣；自己電腦開預設本機。sbstore.test【12】【13】：自動讀進別的裝置的修改、開著表單或有沒存的修改改成暫停、燈號（綠／紅／恢復／沒網路／暫停黃／本機灰）。
 - 6d 調整（異動紀錄）：「整筆內容」不列建立者、修改者（登入帳號的內部編號，跟「帳號」欄重複）和建立／修改時間（跟「時間」欄重複；備忘錄的建立、修改日期照列）。已刪除的資料改成各表同時讀（之前一張讀完才讀下一張，用 Supabase 打開要好幾秒）。sbstore.test 加測：整筆內容不列這幾個欄位、打開異動紀錄時各表同時讀。
 - 6d 調整（左上角）：第一行改成目前物件的下拉選單（只有一棟也顯示；選單看起來像標題文字，滑過才有框），第二行「套房管理」點了進設定分頁。還沒有物件時第一行只顯示文字。property.test【7】改看選單。
+
+## 第 6 階段 6d-2：正式版清理（sbstore.test【14】、sql.test）
+- 資料庫不再有過渡用的 `legacy_docs` 表和各表的 `legacy` 欄位（`DB_TABLES`、`dbColumnsOf`，在 js/core/schema.js）。本機版和舊備份照舊（SCHEMA 不變），舊資料轉換也保留。
+- 檔案的上傳日、上傳時間以前放在 legacy：改成正式欄位 `files.uploaded_on`（日期）、`files.uploaded_ms`（毫秒）。
+- storage.js：adapter 有 `noLegacy`（Supabase）時，讀進來補上「舊資料轉換做過了」的記號（`addLegacy`：payDepositV、ledgerV、expPayV、equipExpV、各棟 billTypesLoan），存檔、備份拿掉（`stripLegacy`，`tablesOf`）。拿掉後還有東西（放不進正式欄位的內容、多出來的頂層資料）：supabase.js 擋下不存，顯示原因。
+- 備份：資料庫版加上 `legacyFree: true`。資料庫版只能還原 `storage: 'supabase'` 的備份（本機版、舊版的備份擋下）；資料庫版的備份還原到本機時補上記號。
+- schema.sql 的清理段落：先把 files 的 legacy 上傳日搬到正式欄位 → 檢查 legacy 沒有其他內容（有就 raise exception 停下來，什麼都不刪）→ 拿掉 legacy 欄位、legacy_docs 表。在 PostgreSQL 16 實測：舊版 SQL＋資料 → 新版 SQL 跑兩次，欄位和表拿掉、上傳日搬對；legacy 有其他內容時停下來沒刪。
+- sbstore.test 的假資料庫改成沒有 legacy_docs、legacy（寫入不存在的表回錯誤、不能真的刪除任何表）。sql.test 改看資料庫的表，加測清理段落的順序和內容。

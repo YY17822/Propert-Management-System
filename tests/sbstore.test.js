@@ -1,6 +1,7 @@
 // 第 6 階段 6c：資料存在 Supabase（js/storage/supabase.js）
 //   用假的 Supabase（不連網路）模擬資料庫的行為：回傳全部欄位（沒有的是 null）、欄位順序跟程式不同、JSON 內的順序會變、
-//   時間格式不同、檢查外鍵／必填／選項、不能真的刪除（legacy_docs 除外）、資料庫自己記異動紀錄、每次最多回傳 1000 筆
+//   時間格式不同、檢查外鍵／必填／選項、不能真的刪除、資料庫自己記異動紀錄、每次最多回傳 1000 筆
+//   6d 起資料庫沒有 legacy_docs 表、legacy 欄位（跟 supabase/schema.sql 一樣）
 //   node tests/sbstore.test.js
 const fs = require('fs'), os = require('os'), path = require('path');
 const ROOT = path.resolve(__dirname, '..'), TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'suite-sbstore-'));
@@ -10,7 +11,8 @@ window.supabase = { createClient(url, key, opts){
   const DB = window.__DB, J = v => JSON.parse(JSON.stringify(v));
   const sortObj = v => Array.isArray(v) ? v.map(sortObj) : v && typeof v === 'object' ? Object.keys(v).sort((a, b) => a.length - b.length || (a < b ? -1 : 1)).reduce((o, k) => (o[k] = sortObj(v[k]), o), {}) : v;   // jsonb 的鍵順序
   const pgTs = v => v == null ? v : new Date(v).toISOString().replace('Z', '+00:00');
-  const cols = t => columnsOf(t);
+  const cols = t => dbColumnsOf(t);
+  const NOTABLE = t => !DB_TABLES.includes(t) && !['change_log'].includes(t) ? { data: null, error: { code: 'PGRST205', message: "Could not find the table 'rental_management." + t + "' in the schema cache" } } : null;
   const order = t => { const c = cols(t), ks = Object.keys(c); return ['id', 'seq', ...ks.filter(k => k !== 'id')]; };   // 資料庫的欄位順序
   const T = t => DB.tables[t] = DB.tables[t] || [];
   const uid = () => DB.uid;
@@ -31,6 +33,7 @@ window.supabase = { createClient(url, key, opts){
     return ''; };
   const log = (t, client) => DB.noChangeLog || T('change_log').push({ id: ++DB.logSeq, table_name: t, client: client || null });
   const write = (t, rows, client) => { DB.calls.push(['upsert', t, rows.length]);
+    if(NOTABLE(t)) return NOTABLE(t).error ? { error: NOTABLE(t).error } : null;
     if(t === 'audit_log' || t === 'members') return { error: { code: '42501', message: 'permission denied for table ' + t } };
     for(const r0 of J(rows)){
       const r = { ...r0 }, i = T(t).findIndex(x => x.id === r.id), old = i >= 0 ? T(t)[i] : null;
@@ -78,9 +81,9 @@ window.supabase = { createClient(url, key, opts){
             const hit = q._rows(); const r = write(t, hit.map(x => ({ ...x, ...q._patch })), q._client);
             return r.error ? r : { data: q._sel ? hit.map(x => out(t, T(t).find(y => y.id === x.id))) : null, error: null }; }
           if(q._op === 'delete'){ DB.calls.push(['delete', t]);
-            if(t !== 'legacy_docs') return { error: { code: '42501', message: 'permission denied for table ' + t } };
-            const gone = new Set(q._rows().map(r => r.id)); DB.tables[t] = T(t).filter(r => !gone.has(r.id)); log(t, q._client); return { error: null }; }
+            return { error: { code: '42501', message: 'permission denied for table ' + t } }; }
           DB.calls.push(['select', t]);
+          if(NOTABLE(t)) return NOTABLE(t);
           if(t === 'change_log' && DB.noChangeLog) return { data: null, error: { code: 'PGRST205', message: "Could not find the table 'rental_management.change_log'" } };
           return { data: q._rows().map(r => t === 'change_log' ? J(r) : out(t, r)), error: null }; }
       };
@@ -118,6 +121,7 @@ const DB = { tables: { members: [{ id: 'm1', seq: 1, user_id: 'u1', display_name
   const txt = (w, s) => { const e = w.document.querySelector(s); return e ? e.textContent.replace(/\s+/g, ' ').trim() : ''; };
   // 程式的資料（比對用）：每張表依編號排、欄位排序
   //   使用者名單不比（在 Supabase 後台管理；測試用範例資料取代 data 時名單會是空的）
+const DB_TABLESOK = () => Object.values(DB.tables).every(rows => rows.every(r => !('legacy' in r)));
 const snap = w => JSON.parse(w.eval(`JSON.stringify(Object.fromEntries(Object.entries(dataTables()).filter(([t]) => t !== 'members').map(([t, rows]) => [t, rows.map(r => rowJson(r)).sort()])))`));
 
   // 【1】空的資料庫：可以開啟，沒有「載入範例資料」
@@ -309,6 +313,48 @@ const snap = w => JSON.parse(w.eval(`JSON.stringify(Object.fromEntries(Object.en
   ok(L.eval('connLight()[0]') === 'green', '【13】恢復：綠燈');
   L.dispatchEvent(new L.Event('offline'));
   ok(L.eval('connLight()[0]') === 'red' && /沒有網路/.test(L.eval('connLight()[2]')), '【13】裝置沒網路：紅燈');
+
+
+  // 【14】正式版清理（6d）：資料庫沒有 legacy_docs、legacy；記號由程式補上、拿掉；放不進去的擋下；備份、還原
+  let Z = await open();
+  ok(!('legacy_docs' in DB.tables) && DB_TABLESOK(), '【14】資料庫沒有 legacy_docs、每一筆都沒有 legacy');
+  ok(!DB.calls.some(c => c[1] === 'legacy_docs'), '【14】程式沒有讀寫 legacy_docs');
+  ok(Z.eval(`['payDepositV','ledgerV','expPayV','equipExpV'].every(k => data[k] === 1) && Object.values(data.propertySettings).every(s => s.billTypesLoan === 1)`), '【14】讀進來補上「轉換做過了」的記號（不會重複轉換）');
+  ok(Z.eval('pendingCount()') === 0 && !('legacy_docs' in Z.eval('dataTables()')), '【14】要存的資料沒有記號、沒有待存');
+  const nCharges = alive('charges').length, nAlloc = alive('payment_allocations').length;
+  // 檔案的上傳日：正式欄位
+  Z.eval(`data.misc.push({ id: 'mz1', title: '', note: '', fileId: 'fz1', fileName: 'a.jpg', fileType: 'image/jpeg', fileSize: 10, uploadedAt: '2026-12-12', uploadedTs: 1797090000123 })`);
+  await saveOf(Z);
+  const fz = alive('files').find(r => r.id === 'mz1');
+  ok(!Z.eval('StoreState.saveError') && fz && fz.uploaded_on === '2026-12-12' && fz.uploaded_ms === 1797090000123 && !('legacy' in fz), '【14】上傳日存在 uploaded_on、uploaded_ms：' + JSON.stringify(fz));
+  Z = await open();
+  ok(Z.eval(`JSON.stringify(data.misc.find(m => m.id === 'mz1'))`) === JSON.stringify({ id: 'mz1', title: '', fileId: 'fz1', fileName: 'a.jpg', fileType: 'image/jpeg', fileSize: 10, uploadedAt: '2026-12-12', uploadedTs: 1797090000123, note: '' })
+    || Z.eval(`(m => m.uploadedAt === '2026-12-12' && m.uploadedTs === 1797090000123)(data.misc.find(m => m.id === 'mz1'))`), '【14】重新開啟讀得回上傳日');
+  ok(Z.eval('pendingCount()') === 0, '【14】重新開啟沒有待存');
+  // 放不進正式欄位的：不存、顯示原因；拿掉後照常存
+  Z.eval(`data.tenants[0].weird = 'x'; data.tenants[0].name = '改名'`);
+  await saveOf(Z);
+  ok(/放不進資料庫/.test(Z.eval('StoreState.saveError && StoreState.saveError.message') || '') && alive('tenants').every(r => r.name !== '改名'), '【14】有放不進的欄位：不存、說明原因：' + Z.eval('StoreState.saveError && StoreState.saveError.message'));
+  Z.eval(`delete data.tenants[0].weird`); await saveOf(Z);
+  ok(!Z.eval('StoreState.saveError') && alive('tenants').some(r => r.name === '改名'), '【14】拿掉後照常存');
+  Z.eval(`data.someNewV = 1`); await saveOf(Z);
+  ok(/放不進資料庫/.test(Z.eval('StoreState.saveError && StoreState.saveError.message') || '') && !('legacy_docs' in DB.tables), '【14】多出來的頂層資料（以前放 legacy_docs）也擋下');
+  Z.eval(`delete data.someNewV`); await saveOf(Z);
+  ok(!Z.eval('StoreState.saveError'), '【14】拿掉後恢復');
+  // 備份：沒有記號、標記 legacyFree；還原回資料庫不會重複轉換
+  const bk = Z.eval('JSON.stringify(buildBackup())'), BK = JSON.parse(bk);
+  ok(BK.legacyFree === true && BK.storage === 'supabase' && !('legacy_docs' in BK.tables) && Object.values(BK.tables).every(rows => rows.every(r => !('legacy' in r))), '【14】備份標記 legacyFree、沒有過渡用的記號');
+  const snapZ = snap(Z);
+  Z.eval(`pendingRestore = { b: ${bk}, name: 'db.json' }`); await Z.eval('doRestore()'); await Z.eval('flushSave()');
+  ok(!Z.eval('StoreState.saveError') && JSON.stringify(snap(Z)) === JSON.stringify(snapZ) && alive('charges').length === nCharges && alive('payment_allocations').length === nAlloc, '【14】還原資料庫版的備份：資料一樣、應收沖帳沒有重複轉換');
+  // 本機版、舊版的備份：不能還原到資料庫
+  const localB = JSON.parse(bk); localB.storage = 'local'; delete localB.legacyFree;
+  ok(/不是從資料庫版/.test(Z.eval(`checkBackup(${JSON.stringify(localB)})`)), '【14】本機版的備份不能還原到資料庫');
+  // 資料庫版的備份還原到本機（開發用）：補上記號，不會重複轉換
+  const LW = await open('?auth=local');
+  LW.eval(`pendingRestore = { b: ${bk}, name: 'db.json' }`); await LW.eval('doRestore()'); await LW.eval('flushSave()');
+  ok(LW.eval('CONFIG.storage') === 'local' && !LW.eval('StoreState.saveError') && LW.eval(`JSON.stringify(Object.fromEntries(Object.entries(stripLegacy(dataTables())).filter(([t]) => t !== 'members').map(([t, rows]) => [t, rows.map(r => rowJson(r)).sort()])))`) === JSON.stringify(snapZ),
+    '【14】資料庫版的備份可以還原到本機，資料一樣');
 
   // 【11】改回本機：本機的資料不受影響
   w = await open('?auth=local');

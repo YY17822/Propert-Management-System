@@ -258,7 +258,8 @@ async function load(){
   notifyStore();
   const empty = !Object.values(tb).some(rows => rows.length);
   if(empty && !StoreState.broken.length) return emptyData();
-  const d = tablesToData(JSON.parse(JSON.stringify(tb)));   // 複製一份：畫面改 data 不會動到讀進來的原樣（備份用）
+  const copy = JSON.parse(JSON.stringify(tb));               // 複製一份：畫面改 data 不會動到讀進來的原樣（備份用）
+  const d = tablesToData(noLegacy() ? addLegacy(copy) : copy);   // 資料庫版：補上「舊資料轉換做過了」的記號（6d）
   // 舊格式的資料：轉成新架構後馬上存一次（confirmed 是舊格式的內容，存檔時會寫入新表、清空舊表）
   if(!isV2Tables(Object.keys(tb)) && canWrite()) setTimeout(() => { if(data) save(); }, 0);
   return normalizeData(guardMissingTables(d, StoreState.broken.map(b => b.table)));
@@ -266,11 +267,41 @@ async function load(){
 // 資料表 → data：新格式（第 1 階段起）或舊格式都可以
 const tablesToData = tb => isV2Tables(Object.keys(tb)) ? fromTables(tb) : fromTablesV1(tb);
 
+/* ---------------------------------------------------------
+   正式版（第 6 階段 6d）：資料庫不放過渡用的 legacy_docs 表、各表的 legacy 欄位（adapter 有 noLegacy）
+     資料庫從空的開始、只有新版程式寫過 → 舊資料轉換全部做過了：
+       讀進來：補上「轉換做過了」的記號（addLegacy），舊資料轉換（normalizeData）看到就不會再做
+       存檔、備份：拿掉這些記號（stripLegacy）
+     拿掉以後還有東西（例如 legacy 裡有放不進正式欄位的內容）：不拿掉，交給 adapter 擋下來
+       （存檔失敗、畫面顯示原因），不會悄悄丟掉資料
+   --------------------------------------------------------- */
+const DONE_FLAGS = ['payDepositV', 'ledgerV', 'expPayV', 'equipExpV'];
+const noLegacy = () => !!(storeAdapter && storeAdapter.noLegacy);
+function stripLegacy(tb){
+  if(Array.isArray(tb.legacy_docs)){
+    const rest = tb.legacy_docs.filter(r => !(r && DONE_FLAGS.includes(r.id) && r.value && r.value.v === 1 && Object.keys(r).length === 2));
+    if(rest.length) tb.legacy_docs = rest; else delete tb.legacy_docs;
+  }
+  (tb.settings || []).forEach(r => {
+    if(!r || !r.legacy || r.legacy.billTypesLoan !== 1) return;
+    const { billTypesLoan, ...st } = r.legacy;
+    if(Object.keys(st).length) r.legacy = st; else delete r.legacy;
+  });
+  return tb;
+}
+function addLegacy(tb){
+  tb.legacy_docs = DONE_FLAGS.map(id => ({ id, value: { v: 1 } }));
+  (tb.settings || []).forEach(r => { if(r) r.legacy = { ...(r.legacy || {}), billTypesLoan: 1 }; });
+  return tb;
+}
+// data → 要存的資料表（資料庫版拿掉過渡用的記號）
+const tablesOf = d => { const tb = toTables(d); return noLegacy() ? stripLegacy(tb) : tb; };
+
 // 目前的 data → 資料表（存檔、待存清單、備份都用這個）
 //   第 3 階段起：應收明細、沖帳由程式產生，轉換前先更新（syncLedger）
 function dataTables(){
   if(typeof syncLedger === 'function') syncLedger();
-  return toTables(data);
+  return tablesOf(data);
 }
 // ---------- 存檔：待存清單＋自動重試 ----------
 //   永遠拿「目前的 data」跟「確定已存進去的內容」比對 → 失敗的修改會一直留在待存清單，存成功才算數
@@ -422,6 +453,7 @@ function backupTables(){
 function buildBackup(){
   return {
     app: '園後街套房管理', format: BACKUP_FORMAT, version: APP_VERSION, storage: CONFIG.storage, exportedAt: new Date().toISOString(),
+    ...(noLegacy() ? { legacyFree: true } : {}),          // 資料庫版的備份：沒有過渡用的記號，還原時補上（6d）
     note: StoreState.broken.length ? '有資料表讀不進來：tables 是讀得到的資料，broken 是讀不進來那幾張表的原始內容'
       : '目前畫面上的資料（含還沒存進去的修改）＋刪掉的資料（deleted_at）＋異動紀錄（audit_log）',
     tables: StoreState.mode === 'readonly' || !data ? StoreState.loadedTables : backupTables(),

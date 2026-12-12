@@ -153,7 +153,7 @@ const SPEC = {
   notes:   [['title','title','t'],['content','content','t'],['color','color','t'],['pinned','pinned','b'],['created_at','createdAt','t'],['updated_at','updatedAt','t']],
   appSettings: [['note_only_pinned','noteOnlyPinned','b'],['note_compact','noteCompact','b'],['misc_compress','miscCompress','b'],['exp_cats','expCats','j']],
   files:   [['title','title','t'],['storage_path','fileId','t'],['file_name','fileName','t'],['mime_type','fileType','t'],['size','fileSize','n'],
-            ['thumb','thumb','t'],['sign_date','signDate','d'],['end_date','endDate','d'],['note','note','t']],
+            ['thumb','thumb','t'],['sign_date','signDate','d'],['end_date','endDate','d'],['uploaded_on','uploadedAt','d'],['uploaded_ms','uploadedTs','n'],['note','note','t']],
   settings:[['remind_days_before','remindDaysBefore','n'],['overdue_days_after','overdueDaysAfter','n'],['lease_remind_days','leaseRemindDays','n'],
             ['tpl_upcoming','tplUpcoming','t'],['tpl_overdue','tplOverdue','t'],['bill_types','billTypes','l'],['opex_types','opexTypes','l'],
             ['maint_types','maintTypes','l']],

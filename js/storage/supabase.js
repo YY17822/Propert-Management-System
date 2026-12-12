@@ -5,7 +5,9 @@
    檔案：Supabase Storage 的 rental-management（不公開；檔名＝檔案編號）
    用登入的身分連線（sbClient()，在 js/auth/supabase.js），資料庫的權限規則決定能讀寫什麼
    跟本機版不同的地方：
-     ・刪除：資料庫不讓程式真的刪（只有 legacy_docs 可以），其他表改成標記 deleted_at
+     ・刪除：資料庫不讓程式真的刪，改成標記 deleted_at
+     ・沒有過渡用的 legacy_docs 表和 legacy 欄位（第 6 階段 6d，noLegacy）：「舊資料轉換做過了」的記號由 storage.js 補上、拿掉；
+       還有其他放不進正式欄位的內容 → 不存，顯示原因（不會悄悄丟掉）
      ・異動紀錄：資料庫自己記（trigger），程式寫的不送（serverAudit）
      ・讀回來的每一筆整理成跟本機存的一樣：拿掉空的欄位、資料庫自己加的欄位（seq、建立者…），時間統一格式
    別的裝置（或分頁）同時在用：
@@ -29,8 +31,16 @@ function sbFail(error, t, what){
   return e;
 }
 
+// 放不進資料庫的內容（6d）：整理後還留在 legacy、legacy_docs 的
+function sbNoLegacyError(t, rows){
+  const keys = t === 'legacy_docs' ? rows.map(r => r.id) : [...new Set(rows.flatMap(r => Object.keys(r.legacy)))];
+  const e = new Error(`${tableLabel(t)}有 ${rows.length} 筆資料放不進資料庫的欄位（${keys.slice(0, 5).join('、')}），沒有存檔。請下載備份，把這個訊息給維護程式的人。`);
+  e.table = t; return e;
+}
+
 STORAGE_ADAPTERS.supabase = {
   serverAudit: true,
+  noLegacy: true,
   known: {},                                         // 表名 → Map(id → 這台上次看到的內容（rowJson）)：存檔前檢查用
   lastSeen: null,                                    // 看過的變動記錄到哪一筆（null＝變動記錄不能用，例如還沒重新執行 schema.sql）
   watchTimer: null,
@@ -48,8 +58,8 @@ STORAGE_ADAPTERS.supabase = {
       this.lastSeen = error ? null : ((data && data[0] && data[0].id) || 0);
     }catch(e){ this.lastSeen = null; }
     this.prefetch = {};
-    SCHEMA_TABLES.forEach(t => { const p = this.fetchAll(t); p.catch(() => {}); this.prefetch[t] = p; });
-    return SCHEMA_TABLES.slice();
+    DB_TABLES.forEach(t => { const p = this.fetchAll(t); p.catch(() => {}); this.prefetch[t] = p; });
+    return DB_TABLES.slice();
   },
   // 讀一張表的全部（每次最多 1000 筆，分批讀；照新增的順序）
   async fetchAll(t){
@@ -109,6 +119,9 @@ STORAGE_ADAPTERS.supabase = {
   // 新增或整筆覆蓋：跟本機一樣，這一筆沒有的欄位會被清空
   async upsert(t, rows, opts){
     if(SB_READ_ONLY.has(t) || !rows.length) return;
+    if(!DB_TABLES.includes(t)) throw sbNoLegacyError(t, rows);                       // 6d：沒有這張表（legacy_docs）
+    const odd = rows.filter(r => r.legacy != null);
+    if(odd.length) throw sbNoLegacyError(t, odd);                                     // 6d：沒有 legacy 欄位
     if(!(opts && opts.force)){
       const bad = await this.conflicts(t, rows);
       if(bad.length){
@@ -117,7 +130,7 @@ STORAGE_ADAPTERS.supabase = {
       }
     }
     // 每一筆都給齊所有欄位（沒有的給 null）：程式庫只更新「有出現的欄位」，清空的欄位（例如刪掉備註）不給就不會被清掉
-    const keys = Object.keys(columnsOf(t) || {}).filter(k => !SB_SERVER_COLS.includes(k));
+    const keys = Object.keys(dbColumnsOf(t) || {}).filter(k => !SB_SERVER_COLS.includes(k));
     const clean = rows.map(r => { const o = {}; keys.forEach(k => { o[k] = r[k] === undefined ? null : r[k]; }); return o; });
     for(let i = 0; i < clean.length; i += SB_CHUNK){
       const { data, error } = await sbClient().from(t).upsert(clean.slice(i, i + SB_CHUNK), { onConflict: 'id', defaultToNull: true }).select('*');
@@ -126,16 +139,16 @@ STORAGE_ADAPTERS.supabase = {
       this.remember(t, data || []);                  // 存進去的樣子（資料庫補上的欄位也算）＝這台最新看到的
     }
   },
-  // 刪除：legacy_docs 真的刪；其他表標記刪除時間（資料庫不讓程式真的刪）
+  // 刪除：標記刪除時間（資料庫不讓程式真的刪）
   async remove(t, ids){
     if(SB_READ_ONLY.has(t) || !ids.length) return;
     const at = new Date().toISOString();
     for(let i = 0; i < ids.length; i += SB_ID_CHUNK){
       const part = ids.slice(i, i + SB_ID_CHUNK), q = sbClient().from(t);
-      const { data, error } = t === 'legacy_docs' ? await q.delete().in('id', part) : await q.update({ deleted_at: at }).in('id', part).select('*');
+      const { data, error } = await q.update({ deleted_at: at }).in('id', part).select('*');
       if(error){ setConn(false, sbErrorText(error)); throw sbFail(error, t, '刪除'); }
       setConn(true);
-      if(t !== 'legacy_docs') this.remember(t, data || []);
+      this.remember(t, data || []);
     }
   },
 

@@ -187,6 +187,9 @@ function checkBackup(b){
   if(!b || typeof b !== 'object' || !b.tables || typeof b.tables !== 'object' || Array.isArray(b.tables))
     return '找不到資料表，可能不是這個程式「匯出備份（JSON）」的檔案';
   if(b.app && b.app !== '園後街套房管理') return `這是「${b.app}」的備份`;
+  // 資料庫版（6d）：只能還原資料庫版下載的備份（本機版、舊版程式的備份可能還要做舊資料轉換，不要帶進資料庫）
+  if(noLegacy() && b.storage !== 'supabase')
+    return '這份備份不是從資料庫版（登入後的程式）下載的，不能還原到資料庫。\n請改用登入後在「設定 → 匯出備份（JSON）」下載的備份。';
   if(isV2Tables(Object.keys(b.tables))){
     for(const [t, rows] of Object.entries(b.tables)){
       if(!SCHEMA[t]){ if(Array.isArray(rows) && !rows.length) continue; return `不認得的資料表：${t}`; }
@@ -279,10 +282,12 @@ async function doRestore(){
   const { b, name } = pendingRestore, missing = missingTablesOf(b);
   if(!confirm('最後確認：目前的資料會整個被備份的內容取代' + (missing.length ? `（這份備份缺了${missing.map(tableLabel).join('、')}，還原後會是空的）` : '') + '，確定還原？')) return;
   // 跟開啟程式時一樣：缺的表不要用舊資料轉換重建；舊版本的備份照常做舊資料轉換
-  let d = normalizeData(guardMissingTables(tablesToData(JSON.parse(JSON.stringify(b.tables))), missing));
-  let tb = toTables(d);
+  //   資料庫版的備份（legacyFree）沒有「舊資料轉換做過了」的記號：先補上，不然會重複轉換（6d）
+  const src = JSON.parse(JSON.stringify(b.tables));
+  let d = normalizeData(guardMissingTables(tablesToData(b.legacyFree ? addLegacy(src) : src), missing));
+  let tb = tablesOf(d);
   // 不完整的備份：缺了的表是空的，其他表指向它的編號清掉（必填的整筆拿掉），不然存了會被判定損毀
-  if(missing.length){ tb = dropDangling(tb); d = normalizeData(fromTables(JSON.parse(JSON.stringify(tb)))); tb = toTables(d); }
+  if(missing.length){ tb = dropDangling(tb); const c = JSON.parse(JSON.stringify(tb)); d = normalizeData(fromTables(noLegacy() ? addLegacy(c) : c)); tb = tablesOf(d); }
   tb = restoreMerge(tb, b.tables);               // 加上刪掉的資料、合併異動紀錄（5c）
   const problems = validateAll(tb);              // 寫進去之前再檢查一次：存了會被判定損毀的，就不要存（避免把自己鎖進唯讀）
   if(problems.length){ alert(`這份備份轉換後的資料不正確，沒有還原（目前的資料沒有被修改）：\n\n${problems.slice(0, 3).join('\n')}`); return; }

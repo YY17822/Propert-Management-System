@@ -8,7 +8,9 @@
    做的事：
      ・建 schema rental_management 和每張表（欄位、必填、選項、外鍵）
      ・每張表開 RLS：只有「使用者名單」（members）裡啟用中的帳號能讀寫
-     ・不能真的刪除（刪除＝標記 deleted_at）；只有過渡用的 legacy_docs 可以刪
+     ・不能真的刪除（刪除＝標記 deleted_at）
+     ・正式版清理（第 6 階段 6d）：不建過渡用的 legacy_docs 表和各表的 legacy 欄位；
+       已經有的：先把檔案的上傳日搬到正式欄位、確認 legacy 沒有其他內容，再拿掉（有其他內容就停下來，不刪）
      ・建立者／修改者由資料庫填（登入的帳號），不靠程式
      ・異動紀錄由資料庫自動記（trigger），程式改不了、也刪不掉
      ・每張表有 seq（新增的順序），讀出來照它排
@@ -19,10 +21,10 @@
 const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..');
 const src = fs.readFileSync(path.join(ROOT, 'js/core/schema.js'), 'utf8');
-const { SCHEMA, columnsOf } = new Function(src + '\nreturn { SCHEMA, columnsOf };')();
+const { SCHEMA, DB_TABLES, dbColumnsOf: columnsOf } = new Function(src + '\nreturn { SCHEMA, DB_TABLES, dbColumnsOf };')();
 
 const S = 'rental_management', BUCKET = 'rental-management';
-const AUDIT_SKIP = new Set(['charges', 'legacy_docs', 'audit_log']);   // 跟 js/storage/storage.js 一樣
+const AUDIT_SKIP = new Set(['charges', 'audit_log']);                  // 跟 js/storage/storage.js 一樣（legacy_docs 資料庫沒有）
 const READ_ONLY = new Set(['audit_log', 'members']);                    // 程式只能讀（members 在 SQL Editor 管理）
 const META = ['created_at', 'updated_at', 'created_by', 'updated_by'];
 const PG_TYPE = { id:'text', text:'text', int:'integer', num:'numeric', money:'numeric(14,2)', date:'date',
@@ -36,7 +38,7 @@ const NO_CHANGE_LOG = new Set(['audit_log']);                           // 變�
 const order = [], seen = new Set();
 const visit = t => { if(seen.has(t)) return; seen.add(t);
   Object.values(columnsOf(t)).forEach(c => { if(c.type === 'ref' && c.to !== 'members' && c.to !== t) visit(c.to); }); order.push(t); };
-Object.keys(SCHEMA).forEach(visit);
+DB_TABLES.forEach(visit);
 
 const out = [];
 const L = s => out.push(s);
@@ -59,8 +61,7 @@ create table if not exists ${T('members')} (
   active       boolean not null default true,
   created_at   timestamptz default now(), updated_at timestamptz,
   created_by   text, updated_by text,
-  deleted_at   timestamptz,
-  legacy       jsonb
+  deleted_at   timestamptz
 );
 
 create or replace function ${S}.is_member() returns boolean
@@ -166,7 +167,7 @@ for(const t of order){
   // 權限
   L(`alter table ${T(t)} enable row level security;`);
   L(`revoke all on ${T(t)} from anon, authenticated;`);
-  const grants = READ_ONLY.has(t) ? 'select' : t === 'legacy_docs' ? 'select, insert, update, delete' : 'select, insert, update';
+  const grants = READ_ONLY.has(t) ? 'select' : 'select, insert, update';
   L(`grant ${grants} on ${T(t)} to authenticated;\ngrant all on ${T(t)} to service_role;`);
   const pol = (name, body) => L(`drop policy if exists ${name} on ${T(t)};\ncreate policy ${name} on ${T(t)} ${body};`);
   pol('member_select', t === 'members'
@@ -176,7 +177,6 @@ for(const t of order){
     pol('member_insert', `for insert to authenticated with check (${S}.is_member())`);
     pol('member_update', `for update to authenticated using (${S}.is_member()) with check (${S}.is_member())`);
   }
-  if(t === 'legacy_docs') pol('member_delete', `for delete to authenticated using (${S}.is_member())`);
 
   // trigger
   if(t !== 'audit_log') L(`drop trigger if exists row_meta on ${T(t)};\ncreate trigger row_meta before insert or update on ${T(t)} for each row execute function ${S}.tg_row_meta();`);
@@ -184,6 +184,29 @@ for(const t of order){
   if(!AUDIT_SKIP.has(t)) L(`drop trigger if exists audit on ${T(t)};\ncreate trigger audit after insert or update or delete on ${T(t)} for each row execute function ${S}.tg_audit();`);
   L('');
 }
+
+// 正式版清理（6d）：拿掉過渡用的 legacy 欄位、legacy_docs 表（以前的 SQL 建過的）
+const LEGACY_OK = ['billTypesLoan', 'uploadedAt', 'uploadedTs'];      // 已經有地方放的（程式補上的記號、檔案上傳日）
+L(`-- ---------- 正式版清理（第 6 階段 6d）：拿掉過渡用的 legacy 欄位、legacy_docs 表 ----------
+-- 1. 檔案的上傳日以前放在 legacy：搬到正式欄位（uploaded_on、uploaded_ms）
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = ${q(S)} and table_name = 'files' and column_name = 'legacy') then
+    execute 'update ${T('files')} set uploaded_on = coalesce(uploaded_on, (legacy->>''uploadedAt'')::date),
+      uploaded_ms = coalesce(uploaded_ms, (legacy->>''uploadedTs'')::numeric)
+      where legacy ? ''uploadedAt'' or legacy ? ''uploadedTs''';
+  end if;
+end $$;
+-- 2. 確認 legacy 沒有其他內容（有的話停下來，什麼都不刪）
+do $$ declare r record; n int; begin
+  for r in select table_name from information_schema.columns where table_schema = ${q(S)} and column_name = 'legacy' loop
+    execute format('select count(*) from ${S}.%I where legacy is not null and legacy - %L::text[] <> ''{}''::jsonb', r.table_name, ${q('{' + LEGACY_OK.join(',') + '}')}) into n;
+    if n > 0 then raise exception '「%」有 % 筆的 legacy 還有其他內容，沒有清理（請把這個訊息給 Claude）', r.table_name, n; end if;
+  end loop;
+end $$;
+-- 3. 拿掉
+${DB_TABLES.map(t => `alter table ${T(t)} drop column if exists legacy;`).join('\n')}
+drop table if exists ${T('legacy_docs')};
+`);
 
 L(`-- ---------- 檔案（Storage） ----------
 insert into storage.buckets (id, name, public) values (${q(BUCKET)}, ${q(BUCKET)}, false) on conflict (id) do nothing;
