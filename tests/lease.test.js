@@ -500,6 +500,23 @@ const ALL=[];
   w.eval("click('[data-act=\"signPickRoom\"][data-room=\"room:101\"]')");
   check('按提示的按鈕 → 起租日 2027-01-01、到期日 2027-12-31、選好 101', w.eval("$('#sg_startDate').value")==='2027-01-01' && w.eval("$('#sg_endDate').value")==='2027-12-31' && w.eval("$('#sg_room').value")==='room:101' && !txt(w,'#sg_hint').includes('101：'));
 
+  // 6d 修正：只提示快空出來的房間（約定解約、或起租日後 2 個月內到期）；別人的合約還很久的，選單灰色、註明到哪天，不提示
+  {
+  w=await fresh(); w.confirm=()=>true;
+  const LS1=w.eval("data.leases.find(l=>l.tenantId==='s1'&&!l.terminatedAt).id");
+  const signHint=(endS1)=>{ w.eval(`data.leases.find(l=>l.id==='${LS1}').endDate='${endS1}'; save(); closeModal(); if(!data.tenants.some(t=>t.id==='X')) data.tenants.push({id:'X',name:'陳小姐'}); openSignLease('X')`); return txt(w,'#sg_hint'); };
+  const stX=w.eval('today()'), inX1=w.eval(`addDays(addMonths('${stX}',1),0)`), inX6=w.eval(`addMonths('${stX}',6)`);
+  let h=signHint(inX1);
+  check('別人的合約 1 個月內到期（沒解約）：提示可以先簽、有按鈕', h.includes(`101：王小明 的合約到 ${inX1}`) && !!w.document.querySelector('[data-act="signPickRoom"][data-room="room:101"]'), h.slice(0,80));
+  h=signHint(inX6);
+  check('別人的合約還有半年：不提示 101，選單裡 101 灰色、註明合約到哪天', !h.includes('101：') && opt101().disabled && opt101().textContent.includes(`合約到 ${inX6}`), h.slice(0,80)+'｜'+opt101().textContent);
+  w.eval(`$('#sg_startDate').value=addMonths('${inX6}',-1); updateSignRooms()`);
+  check('起租日改到 101 到期前 1 個月：又出現提示', txt(w,'#sg_hint').includes(`101：王小明 的合約到 ${inX6}`), txt(w,'#sg_hint').slice(0,80));
+  w.eval(`$('#sg_startDate').value='${stX}'; $('#sg_endDate').value=addDays(addMonths('${stX}',12),-1); updateSignRooms()`);
+  const freeX=w.eval("[...document.querySelectorAll('#sg_room option')].filter(o=>o.value&&!o.disabled).length");
+  check('選了空房：提示不受影響（只看房間是不是快空出來）', freeX>0 && (w.eval("$('#sg_room').value=[...document.querySelectorAll('#sg_room option')].find(o=>o.value&&!o.disabled).value"), !txt(w,'#sg_hint').includes('101：')));
+
+  }
   console.log('\n【32】抄表：交接空檔標示、編輯抄表、日期與度數檢查');
   w=await fresh(); w.confirm=()=>true; terminate(w,'2026-11-30'); readAt(w,'2026-11-30'); moveOut(w,'2026-11-30');
   w.eval("data.tenants.push({id:'X',name:'陳小姐'}); save(); openSignLease('X'); $('#sg_room').value='room:101'; $('#sg_startDate').value='2026-12-01'; $('#sg_endDate').value='2027-11-30'; $('#sg_rent').value='8000'; $('#sg_elecRate').value='5'; $('#sg_waterRate').value='15'; click('[data-act=\"doSignLease\"]')");

@@ -452,20 +452,22 @@ function signRoomOptions(t, start, end, sel){
     return `<option value="${esc(no)}" ${x ? 'disabled' : ''} ${sel === no && !x ? 'selected' : ''}>${esc(roomCode(no))}${note}</option>`;
   }).join('');
 }
-// 簽約視窗的提示：灰色的房間要等目前的合約結束；約定解約、到期的房間，起租日改到那天之後就能選（附按鈕直接改）
+// 簽約視窗的提示：快空出來的房間（約定解約、或起租日後 SIGN_SOON_MONTHS 個月內到期），起租日改到那天之後就能選（附按鈕直接改）
+//   其他灰色的房間（別人的合約還很久）不提示：選單裡已經註明合約到哪天（6d 修正：以前只要有灰色的房間就提示，補登房客時很干擾）
+const SIGN_SOON_MONTHS = 2;
 function signRoomHint(t, start, end){
   if(!start) return '';
-  const later = [], held = [];
+  const later = [], held = [], soon = addMonths(start, SIGN_SOON_MONTHS);
   roomList().forEach(no => {
     const x = leaseOverlap({ id:'__new', tenantId:t.id, roomId:no, startDate:start, endDate:end }, true);
     if(!x) return;
     const who = esc((tenantOfLease(x.lease) || {}).name || '其他房客');
-    if(x.span.to && x.span.to >= start){ const from = addDays(x.span.to, 1);
+    if(x.span.to && x.span.to >= start && (x.lease.terminatedAt || x.span.to <= soon)){ const from = addDays(x.span.to, 1);
       later.push(`${esc(roomCode(no))}：${who} 的合約到 ${esc(x.span.to)}，起租日改成 ${from} 以後就可以選 <button class="btn sm" data-act="signPickRoom" data-room="${no}" data-start="${from}">改成 ${md(from)} 起、選 ${esc(roomCode(no))}</button>`); }
     else held.push(no);
   });
   if(!later.length) return '';
-  return `<div class="hint-box" style="margin-top:4px">灰色的房間是別人合約中的房間。要先簽下一位房客：<br>${later.join('<br>')}</div>`;
+  return `<div class="hint-box" style="margin-top:4px">這幾間房快空出來了（現在是灰色），可以先簽下一位房客：<br>${later.join('<br>')}</div>`;
 }
 // 按提示的按鈕：起租日改成那間房空出來的隔天（到期日跟著往後一年），選好那間房
 function signPickRoom(no, start){

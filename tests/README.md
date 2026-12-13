@@ -381,3 +381,7 @@ node tests/audit.test.js [上一版的資料夾]
 - index.html 連到 manifest 和圖示、加 theme-color 和 iPhone 的設定；標題拿掉 Demo2。app.js 只在 https（GitHub Pages）註冊 sw.js，自己電腦開發不註冊。
 - sw.js：只管自己網站的檔案，Supabase（資料、登入、Storage）和寫入都不碰。一律先上網拿最新的（`cache: 'no-cache'`，每次跟伺服器確認，不會卡在舊版程式），拿到存一份；沒網路時用存著的（網址帶 ?auth=… 也找得到）。啟用時清掉舊版快取。
 - pwa.test.js：manifest 欄位、圖示尺寸、index.html 的連結都在、只在 https 註冊；用假的 fetch／caches 跑 sw.js 測上面的行為。
+
+## 第 6 階段 6d-5：簽約視窗的提示（lease.test【31】）
+- 黃色提示「要先簽下一位房客」只列快空出來的房間：約定解約的，或別人的合約在起租日後 2 個月內（SIGN_SOON_MONTHS）到期的。別人的合約還很久的不提示（選單裡照樣灰色、註明合約到哪天）。以前只要有任何灰色的房間就提示，還沒選房間、選空房時也會出現，補登房客時會建議把起租日改到一年多以後。
+- lease.test 加測：1 個月內到期會提示、半年後到期不提示但選單灰色有註明、起租日改到到期前 1 個月又提示、選空房不影響。
