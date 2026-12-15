@@ -211,6 +211,8 @@ alter table rental_management.rooms add column if not exists updated_at timestam
 alter table rental_management.rooms add column if not exists created_by text;
 alter table rental_management.rooms add column if not exists updated_by text;
 alter table rental_management.rooms add column if not exists deleted_at timestamptz;
+alter table rental_management.rooms drop constraint if exists rooms_kind_check;
+alter table rental_management.rooms add constraint rooms_kind_check check (kind in ('suite', 'garage', 'common'));
 create index if not exists rooms_property_idx on rental_management.rooms (property_id);
 create unique index if not exists rooms_code_uq on rental_management.rooms (property_id, code) where deleted_at is null;   -- 同一棟房號不能重複
 alter table rental_management.rooms enable row level security;
@@ -300,7 +302,7 @@ create table if not exists rental_management.leases (
   rent numeric(14,2),
   deposit numeric(14,2),
   pay_cycle text check (pay_cycle in ('month', 'quarter', 'year')),
-  util_mode text check (util_mode in ('monthly', 'withRent')),
+  util_mode text check (util_mode in ('monthly', 'withRent', 'quarter', 'half')),
   elec_rate numeric(14,2),
   water_rate numeric(14,2),
   terminated_at date,
@@ -338,6 +340,10 @@ alter table rental_management.leases add column if not exists updated_at timesta
 alter table rental_management.leases add column if not exists created_by text;
 alter table rental_management.leases add column if not exists updated_by text;
 alter table rental_management.leases add column if not exists deleted_at timestamptz;
+alter table rental_management.leases drop constraint if exists leases_pay_cycle_check;
+alter table rental_management.leases add constraint leases_pay_cycle_check check (pay_cycle in ('month', 'quarter', 'year'));
+alter table rental_management.leases drop constraint if exists leases_util_mode_check;
+alter table rental_management.leases add constraint leases_util_mode_check check (util_mode in ('monthly', 'withRent', 'quarter', 'half'));
 create index if not exists leases_property_idx on rental_management.leases (property_id);
 alter table rental_management.leases enable row level security;
 revoke all on rental_management.leases from anon, authenticated;
@@ -380,6 +386,8 @@ alter table rental_management.lease_rate_changes add column if not exists update
 alter table rental_management.lease_rate_changes add column if not exists created_by text;
 alter table rental_management.lease_rate_changes add column if not exists updated_by text;
 alter table rental_management.lease_rate_changes add column if not exists deleted_at timestamptz;
+alter table rental_management.lease_rate_changes drop constraint if exists lease_rate_changes_kind_check;
+alter table rental_management.lease_rate_changes add constraint lease_rate_changes_kind_check check (kind in ('rent', 'elec', 'water'));
 alter table rental_management.lease_rate_changes enable row level security;
 revoke all on rental_management.lease_rate_changes from anon, authenticated;
 grant select, insert, update on rental_management.lease_rate_changes to authenticated;
@@ -409,8 +417,8 @@ create table if not exists rental_management.lease_events (
   new_rent numeric(14,2),
   old_pay_cycle text check (old_pay_cycle in ('month', 'quarter', 'year')),
   new_pay_cycle text check (new_pay_cycle in ('month', 'quarter', 'year')),
-  old_util_mode text check (old_util_mode in ('monthly', 'withRent')),
-  new_util_mode text check (new_util_mode in ('monthly', 'withRent')),
+  old_util_mode text check (old_util_mode in ('monthly', 'withRent', 'quarter', 'half')),
+  new_util_mode text check (new_util_mode in ('monthly', 'withRent', 'quarter', 'half')),
   what text,
   reason text,
   note text,
@@ -439,6 +447,16 @@ alter table rental_management.lease_events add column if not exists updated_at t
 alter table rental_management.lease_events add column if not exists created_by text;
 alter table rental_management.lease_events add column if not exists updated_by text;
 alter table rental_management.lease_events add column if not exists deleted_at timestamptz;
+alter table rental_management.lease_events drop constraint if exists lease_events_kind_check;
+alter table rental_management.lease_events add constraint lease_events_kind_check check (kind in ('renew', 'correct', 'terminate'));
+alter table rental_management.lease_events drop constraint if exists lease_events_old_pay_cycle_check;
+alter table rental_management.lease_events add constraint lease_events_old_pay_cycle_check check (old_pay_cycle in ('month', 'quarter', 'year'));
+alter table rental_management.lease_events drop constraint if exists lease_events_new_pay_cycle_check;
+alter table rental_management.lease_events add constraint lease_events_new_pay_cycle_check check (new_pay_cycle in ('month', 'quarter', 'year'));
+alter table rental_management.lease_events drop constraint if exists lease_events_old_util_mode_check;
+alter table rental_management.lease_events add constraint lease_events_old_util_mode_check check (old_util_mode in ('monthly', 'withRent', 'quarter', 'half'));
+alter table rental_management.lease_events drop constraint if exists lease_events_new_util_mode_check;
+alter table rental_management.lease_events add constraint lease_events_new_util_mode_check check (new_util_mode in ('monthly', 'withRent', 'quarter', 'half'));
 alter table rental_management.lease_events enable row level security;
 revoke all on rental_management.lease_events from anon, authenticated;
 grant select, insert, update on rental_management.lease_events to authenticated;
@@ -534,6 +552,8 @@ alter table rental_management.meters add column if not exists updated_at timesta
 alter table rental_management.meters add column if not exists created_by text;
 alter table rental_management.meters add column if not exists updated_by text;
 alter table rental_management.meters add column if not exists deleted_at timestamptz;
+alter table rental_management.meters drop constraint if exists meters_kind_check;
+alter table rental_management.meters add constraint meters_kind_check check (kind in ('elec', 'water'));
 create index if not exists meters_property_idx on rental_management.meters (property_id);
 alter table rental_management.meters enable row level security;
 revoke all on rental_management.meters from anon, authenticated;
@@ -561,6 +581,7 @@ create table if not exists rental_management.meter_readings (
   reading numeric not null,
   is_swap boolean not null,
   old_reading numeric,
+  is_settle boolean,
   note text,
   created_at timestamptz default now(),
   updated_at timestamptz,
@@ -574,6 +595,7 @@ alter table rental_management.meter_readings add column if not exists reading_da
 alter table rental_management.meter_readings add column if not exists reading numeric;
 alter table rental_management.meter_readings add column if not exists is_swap boolean;
 alter table rental_management.meter_readings add column if not exists old_reading numeric;
+alter table rental_management.meter_readings add column if not exists is_settle boolean;
 alter table rental_management.meter_readings add column if not exists note text;
 alter table rental_management.meter_readings add column if not exists created_at timestamptz;
 alter table rental_management.meter_readings add column if not exists updated_at timestamptz;
@@ -649,6 +671,8 @@ alter table rental_management.charges add column if not exists updated_at timest
 alter table rental_management.charges add column if not exists created_by text;
 alter table rental_management.charges add column if not exists updated_by text;
 alter table rental_management.charges add column if not exists deleted_at timestamptz;
+alter table rental_management.charges drop constraint if exists charges_kind_check;
+alter table rental_management.charges add constraint charges_kind_check check (kind in ('rent', 'elec', 'water', 'deposit', 'deposit_deduct', 'penalty', 'other'));
 create index if not exists charges_property_idx on rental_management.charges (property_id);
 alter table rental_management.charges enable row level security;
 revoke all on rental_management.charges from anon, authenticated;
@@ -701,6 +725,8 @@ alter table rental_management.payments add column if not exists updated_at times
 alter table rental_management.payments add column if not exists created_by text;
 alter table rental_management.payments add column if not exists updated_by text;
 alter table rental_management.payments add column if not exists deleted_at timestamptz;
+alter table rental_management.payments drop constraint if exists payments_method_check;
+alter table rental_management.payments add constraint payments_method_check check (method in ('轉帳', '現金', '其他'));
 create index if not exists payments_property_idx on rental_management.payments (property_id);
 alter table rental_management.payments enable row level security;
 revoke all on rental_management.payments from anon, authenticated;
@@ -767,6 +793,10 @@ alter table rental_management.refunds add column if not exists updated_at timest
 alter table rental_management.refunds add column if not exists created_by text;
 alter table rental_management.refunds add column if not exists updated_by text;
 alter table rental_management.refunds add column if not exists deleted_at timestamptz;
+alter table rental_management.refunds drop constraint if exists refunds_kind_check;
+alter table rental_management.refunds add constraint refunds_kind_check check (kind in ('deposit', 'over', 'other'));
+alter table rental_management.refunds drop constraint if exists refunds_method_check;
+alter table rental_management.refunds add constraint refunds_method_check check (method in ('轉帳', '現金', '其他', '轉押金'));
 create index if not exists refunds_property_idx on rental_management.refunds (property_id);
 alter table rental_management.refunds enable row level security;
 revoke all on rental_management.refunds from anon, authenticated;
@@ -866,6 +896,8 @@ alter table rental_management.equipment add column if not exists updated_at time
 alter table rental_management.equipment add column if not exists created_by text;
 alter table rental_management.equipment add column if not exists updated_by text;
 alter table rental_management.equipment add column if not exists deleted_at timestamptz;
+alter table rental_management.equipment drop constraint if exists equipment_status_check;
+alter table rental_management.equipment add constraint equipment_status_check check (status in ('inUse', 'scrapped'));
 create index if not exists equipment_property_idx on rental_management.equipment (property_id);
 alter table rental_management.equipment enable row level security;
 revoke all on rental_management.equipment from anon, authenticated;
@@ -934,6 +966,8 @@ alter table rental_management.expenses add column if not exists updated_at times
 alter table rental_management.expenses add column if not exists created_by text;
 alter table rental_management.expenses add column if not exists updated_by text;
 alter table rental_management.expenses add column if not exists deleted_at timestamptz;
+alter table rental_management.expenses drop constraint if exists expenses_category_check;
+alter table rental_management.expenses add constraint expenses_category_check check (category in ('maint', 'opex', 'bill', 'equipment'));
 create index if not exists expenses_property_idx on rental_management.expenses (property_id);
 alter table rental_management.expenses enable row level security;
 revoke all on rental_management.expenses from anon, authenticated;
@@ -984,6 +1018,8 @@ alter table rental_management.expense_payments add column if not exists updated_
 alter table rental_management.expense_payments add column if not exists created_by text;
 alter table rental_management.expense_payments add column if not exists updated_by text;
 alter table rental_management.expense_payments add column if not exists deleted_at timestamptz;
+alter table rental_management.expense_payments drop constraint if exists expense_payments_method_check;
+alter table rental_management.expense_payments add constraint expense_payments_method_check check (method in ('轉帳', '現金', '其他'));
 create index if not exists expense_payments_property_idx on rental_management.expense_payments (property_id);
 alter table rental_management.expense_payments enable row level security;
 revoke all on rental_management.expense_payments from anon, authenticated;
@@ -1077,6 +1113,8 @@ alter table rental_management.expense_templates add column if not exists updated
 alter table rental_management.expense_templates add column if not exists created_by text;
 alter table rental_management.expense_templates add column if not exists updated_by text;
 alter table rental_management.expense_templates add column if not exists deleted_at timestamptz;
+alter table rental_management.expense_templates drop constraint if exists expense_templates_category_check;
+alter table rental_management.expense_templates add constraint expense_templates_category_check check (category in ('maint', 'opex', 'bill', 'equipment'));
 create index if not exists expense_templates_property_idx on rental_management.expense_templates (property_id);
 alter table rental_management.expense_templates enable row level security;
 revoke all on rental_management.expense_templates from anon, authenticated;
@@ -1320,6 +1358,8 @@ alter table rental_management.files add column if not exists updated_at timestam
 alter table rental_management.files add column if not exists created_by text;
 alter table rental_management.files add column if not exists updated_by text;
 alter table rental_management.files add column if not exists deleted_at timestamptz;
+alter table rental_management.files drop constraint if exists files_category_check;
+alter table rental_management.files add constraint files_category_check check (category in ('contract', 'misc', 'photo'));
 alter table rental_management.files enable row level security;
 revoke all on rental_management.files from anon, authenticated;
 grant select, insert, update on rental_management.files to authenticated;
@@ -1434,6 +1474,8 @@ alter table rental_management.audit_log add column if not exists updated_at time
 alter table rental_management.audit_log add column if not exists created_by text;
 alter table rental_management.audit_log add column if not exists updated_by text;
 alter table rental_management.audit_log add column if not exists deleted_at timestamptz;
+alter table rental_management.audit_log drop constraint if exists audit_log_action_check;
+alter table rental_management.audit_log add constraint audit_log_action_check check (action in ('insert', 'update', 'delete'));
 create index if not exists audit_log_row_idx on rental_management.audit_log (table_name, row_id);
 create index if not exists audit_log_time_idx on rental_management.audit_log (changed_at desc);
 alter table rental_management.audit_log enable row level security;

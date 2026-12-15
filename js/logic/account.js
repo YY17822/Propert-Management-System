@@ -102,26 +102,13 @@ function chargesOf_(t){
         + (p.holdover ? (isHoldover(l) ? '　租約已到期，續住中' : '　租約到期後續住') : '')
         + (p.partial ? `　不足一期（${p.lenText}）・${p.adjusted ? `自訂金額（建議 ${money(p.suggested)}）` : `按比例（整期 ${money(p.full)}）`}` : '') }));
   });
-  // 水電費：每一段入住，用「那間房的表」配上「那段日期」，單價用那段入住所屬合約的單價
-  const stays = stayList(t), multiRoom = new Set(stays.map(s => s.roomId)).size > 1, seen = new Set();
-  ['elec','water'].forEach(kind => {
-    const name = kind === 'elec' ? '電費' : '水費';
-    stays.forEach(s => {
-      if(!s.roomId) return;
-      const l = leaseOfStay(s) || currentLease(t);
-      if(!l) return;
-      meterRows(meterOf(kind, s.roomId)).forEach(r => {
-        if(r.usage == null || r.usage < 0) return;                     // 沒有起算度數或度數異常，不計費
-        if(!chargeableFor(l, r, s, kind)) return;                      // 不在這段入住的抄表範圍內（交接規則）
-        const key = kind + '|' + s.roomId + '|' + r.id;                // 同一間房住兩段時，同一筆抄表只算一次
-        if(seen.has(key)) return; seen.add(key);
-        const rate = rateAt(l, kind, r.fromDate);                      // 用這期起算日的單價（調價落在期中，下一期才用新價）
-        if(rate === '' || rate == null) return;
-        items.push({ type:name, kind, leaseId:l.id, due:utilDueDate(l, r.date, r.fromDate), reading:r, rate, roomId:s.roomId,
-          desc:`${multiRoom ? '【' + roomCode(s.roomId) + '】' : ''}${periodText(r)}　${r.usage} 度 × $${rate}`,
-          amount: Math.round(r.usage * rate) });
-      });
-    });
+  // 水電費：每一段入住，用「那間房的表」配上「那段日期」（utilPeriodsOf）；每季／每半年還沒結算的先不收
+  const multiRoom = new Set(stayList(t).map(s => s.roomId)).size > 1;
+  utilPeriodsOf(t).forEach(({ kind, s, l, r, rate, due }) => {
+    if(!due) return;
+    items.push({ type: kind === 'elec' ? '電費' : '水費', kind, leaseId:l.id, due, reading:r, rate, roomId:s.roomId,
+      desc:`${multiRoom ? '【' + roomCode(s.roomId) + '】' : ''}${periodText(r)}　${r.usage} 度 × $${rate}`,
+      amount: Math.round(r.usage * rate) });
   });
   return items.sort((a,b) => a.due < b.due ? -1 : a.due > b.due ? 1 : 0);
 }

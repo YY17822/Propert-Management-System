@@ -134,7 +134,7 @@ const SPEC = {
   corrections: [['lease_id','leaseId','ref'],['kind','kind','t'],['event_date','date','d'],['what','what','t'],['reason','reason','t']],
   stays:   [['tenant_id','tenantId','ref'],['room_id','roomId','r'],['lease_id','leaseId','ref'],['move_in','moveIn','d'],['move_out','moveOut','d0'],['needs_check','needsCheck','b']],
   meters:  [['initial_reading','initial','n'],['initial_date','initialDate','d']],
-  readings:[['reading_date','date','d'],['reading','value','n'],['old_reading','oldValue','n'],['note','note','t']],
+  readings:[['reading_date','date','d'],['reading','value','n'],['old_reading','oldValue','n'],['is_settle','settle','b'],['note','note','t']],
   payments:[['tenant_id','tenantId','ref'],['lease_id','leaseId','ref'],['pay_date','date','d'],['amount','amount','n'],['method','method','t'],['note','note','t']],
   refunds: [['tenant_id','tenantId','ref'],['lease_id','leaseId','ref'],['refund_date','date','d'],['kind','kind','t'],['deposit_amount','deposit','n'],
             ['deduct_amount','deduct','n'],['deduct_note','deductNote','t'],['offset_amount','offset','n'],['transfer_amount','transfer','n'],

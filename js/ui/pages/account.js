@@ -525,6 +525,7 @@ function openAccount_(id, lid){
       <button class="btn primary sm" data-act="addPayment" data-id="${t.id}">＋ 記錄收款</button></div>
 
     ${issuesBox(tenantMeterIssues(t))}
+    ${settleDueBox(settleDueIssues().filter(i => i.tenant.id === t.id))}
     <div class="section">應收明細</div>
     ${leasesOf(t.id).filter(l => periodDayNote(l)).map(l => `<div class="small muted" style="margin-bottom:6px">📅 ${leasesOf(t.id).length > 1 ? esc(roomCode(l.roomId) || '—') + ' 合約：' : ''}${esc(periodDayNote(l))}</div>`).join('')}
     ${a.items.length ? `<div class="tbl-wrap"><table class="mtable items"><thead><tr><th>應收日</th><th>項目</th><th>說明</th><th class="num">金額</th><th></th><th></th></tr></thead>

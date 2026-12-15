@@ -191,6 +191,7 @@ const ACTIONS = {
   closeModal:   () => closeModal(),
   addReading:   el => addReading(el.dataset.kind, el.dataset.meter),
   meterHistory: el => openMeterHistory(el.dataset.kind, el.dataset.meter),
+  toggleSettle: el => toggleSettle(el.dataset.kind, el.dataset.meter, el.dataset.id, !!el.dataset.back),
   deleteReading:el => deleteReading(el.dataset.kind, el.dataset.meter, el.dataset.id),
   editReading:  el => openEditReading(el.dataset.kind, el.dataset.meter, el.dataset.id, !!el.dataset.back),
   openSwap:     el => openSwap(el.dataset.kind, el.dataset.meter),

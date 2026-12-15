@@ -20,7 +20,7 @@ const COMMON_COLS = {
   deleted_at: { type:'ts' },
   legacy:     { type:'json' }                  // 過渡用
 };
-const CYCLE_OPTS = ['month','quarter','year'], UTIL_OPTS = ['monthly','withRent'];
+const CYCLE_OPTS = ['month','quarter','year'], UTIL_OPTS = ['monthly','withRent','quarter','half'];
 const SCHEMA = {
   // ---- 物件與房間 ----
   properties: { label:'物件', cols: {
@@ -98,6 +98,7 @@ const SCHEMA = {
     reading:      { type:'num', req:true },
     is_swap:      { type:'bool', req:true },
     old_reading:  { type:'num' },
+    is_settle:    { type:'bool' },                  // 每季、每半年結算：true＝手動勾結算、false＝手動取消；空白＝照預設（結算月的第一筆）
     note:         { type:'text' } } },
   // ---- 收入 ----
   charges: { label:'應收明細', prop:true, cols: {
@@ -338,7 +339,7 @@ const COL_LABELS = {
   item:'項目', type:'子類別', vendor:'對象／廠商', usage:'用量', title:'標題', content:'內容', color:'顏色', pinned:'釘選', model:'型號', scrap_reason:'報廢原因',
   description:'說明', original_amount:'原本金額', adjust_note:'調整說明', reminded_at:'上次提醒', what:'更正內容', reason:'原因',
   old_pay_cycle:'續約前繳費週期', new_pay_cycle:'續約後繳費週期', old_util_mode:'續約前水電收費', new_util_mode:'續約後水電收費', new_rent:'續約後月租',
-  deduct_amount:'押金扣款', deduct_note:'扣款說明', offset_amount:'抵扣欠款', transfer_amount:'轉到新合約', deposit_amount:'押金', is_swap:'換表', needs_check:'待確認',
+  deduct_amount:'押金扣款', deduct_note:'扣款說明', offset_amount:'抵扣欠款', transfer_amount:'轉到新合約', deposit_amount:'押金', is_swap:'換表', is_settle:'結算', needs_check:'待確認',
   remind_days_before:'應收日前幾天提醒', overdue_days_after:'超過幾天催繳', lease_remind_days:'租約到期前幾天提醒', tpl_upcoming:'繳費提醒訊息', tpl_overdue:'催繳訊息',
   bill_types:'帳單類別', opex_types:'管銷類別', maint_types:'維護整修類別', group_key:'大類別', file_name:'檔名', mime_type:'檔案類型', size:'大小', thumb:'縮圖',
   full_name:'名稱', initial:'初始度數'

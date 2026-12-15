@@ -18,17 +18,30 @@ const domId = (kind, id) => kind + '_' + roomList().concat([publicMeterKey('elec
 // 一列抄表紀錄（卡片和歷史視窗共用）
 //   billed：billedReadings() 的結果（標出沒有向房客收費的期間）；inHistory：在歷史視窗裡（編輯完回到歷史視窗）
 let meterBilled = null;
+// 每季／每半年結算：這筆是不是結算、按鈕（退租那筆一律結算，不能改）
+function settleTag(kind, id, r, inHistory){
+  const si = settleInfo(kind, id, r);
+  if(!si) return { tag:'', btn:'' };
+  const tag = si.eff ? `<div class="small" style="color:var(--ok,#2e7d32)">✓ 結算${si.out ? '（退租）' : si.auto ? '' : '（手動）'}：這次和之前還沒結算的一起收</div>`
+                     : (!si.auto && r.settle === false ? '<div class="small muted">已取消結算</div>' : '');
+  const btn = si.out ? '' : `<button class="btn sm" data-act="toggleSettle" data-kind="${kind}" data-meter="${id}" data-id="${r.id}" ${inHistory ? 'data-back="1"' : ''}
+      title="${UTIL_MODE[si.mode]}">${si.eff ? '取消結算' : '改成結算'}</button>`;
+  return { tag, btn };
+}
 function readingRow(kind, id, r, inHistory){
-  const b = meterBilled, free = b && roomList().includes(id) && r.usage > 0 && b.rooms.has(kind + '|' + id) && !b.set.has(kind + '|' + id + '|' + r.id);
-  const acts = `<td class="row-acts"><button class="btn sm" data-act="${r.swap ? 'editSwap' : 'editReading'}" data-kind="${kind}" data-meter="${id}" data-id="${r.id}" ${inHistory ? 'data-back="1"' : ''}>編輯</button>
+  const b = meterBilled, key = kind + '|' + id + '|' + r.id, pend = b && b.pending && b.pending.has(key);
+  const free = b && !pend && roomList().includes(id) && r.usage > 0 && b.rooms.has(kind + '|' + id) && !b.set.has(key);
+  const st = settleTag(kind, id, r, inHistory);
+  const pendTag = pend ? '<div class="small" style="color:#b26a00" title="這段用量先記著，下一次結算抄表時一起收">待結算（下次結算一起收）</div>' : '';
+  const acts = `<td class="row-acts">${st.btn}<button class="btn sm" data-act="${r.swap ? 'editSwap' : 'editReading'}" data-kind="${kind}" data-meter="${id}" data-id="${r.id}" ${inHistory ? 'data-back="1"' : ''}>編輯</button>
       <button class="btn sm danger" data-act="deleteReading" data-kind="${kind}" data-meter="${id}" data-id="${r.id}">刪除</button></td>`;
   if(r.swap) return `<tr class="swap-row"><td>${esc(r.date)}</td><td class="num">舊 ${r.oldValue}<br>新 ${r.value}</td>
     <td class="num">🔄 換表${r.swapCut ? `<div>${r.usage} 度</div><div class="period">${periodText(r)}（交接日，換表當天切一期）</div>`
       : r.swapOld != null ? `<div class="period">舊表最後 ${r.swapOld} 度，併到下一次抄表一起算</div>` : '<div class="period">從這裡開始算</div>'}
-      ${r.note ? `<div class="small muted">${esc(r.note)}</div>` : ''}${free ? '<div class="small muted">沒有向房客收費</div>' : ''}</td>${acts}</tr>`;
+      ${r.note ? `<div class="small muted">${esc(r.note)}</div>` : ''}${st.tag}${pendTag}${free ? '<div class="small muted">沒有向房客收費</div>' : ''}</td>${acts}</tr>`;
   return `<tr><td>${esc(r.date)}</td><td class="num">${r.value}</td>
     <td class="num">${r.usage==null ? '—' : r.usage<0 ? '<span class="warn">比上次小</span>' : r.usage+' 度'}
-      ${r.usage!=null ? `<div class="period">${periodText(r)}</div>` : ''}
+      ${r.usage!=null ? `<div class="period">${periodText(r)}</div>` : ''}${st.tag}${pendTag}
       ${free ? '<div class="small muted" title="這段期間沒有房客（空房、舊房客搬走到新房客入住之間），由房東自行負擔">沒有向房客收費</div>' : ''}</td>
     ${acts}</tr>`;
 }
@@ -36,6 +49,7 @@ const readingHead = kind => `<thead><tr><th>抄表日期</th><th class="num">度
 function renderMeterPage(kind){
   const K = METER_KINDS[kind];
   meterBilled = billedReadings();
+  const due = settleDueIssues().filter(i => i.kind === kind);
   const cards = K.list.map(id => {
     const m = meterOf(kind, id), rows = meterRows(m), last = rows[rows.length-1], d = domId(kind, id);
     return `
@@ -52,7 +66,7 @@ function renderMeterPage(kind){
         <label>抄表度數<input type="number" min="0" id="mv_${d}" data-kind="${kind}" data-meter="${id}" placeholder="輸入度數"></label>
       </div>
       ${m.initial !== '' && m.initial != null && !m.initialDate ? '<div class="warn small" style="margin-top:6px">⚠ 有初始度數但沒填初始日期：第一期不知道從哪天算起，無法計費</div>'
-        : m.initial === '' && m.readings.length ? '<div class="warn small" style="margin-top:6px">⚠ 沒有初始度數：第一筆抄表算不出用量，不會計費</div>' : ''}
+        : m.initial === '' && m.readings.length ? '<div class="warn small" style="margin-top:6px">⚠ 沒有初始度數：第一筆抄表算不出用量，不會計費</div>' : ''}${due.filter(i => i.room === id).map(i => `<div class="warn small" style="margin-top:6px">⚠ ${esc(settleIssueText(i))}</div>`).join('')}
       <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:10px">
         <button class="btn sm" data-act="openSwap" data-kind="${kind}" data-meter="${id}" title="換新表、跳表歸零時用">🔄 換表</button>
         <button class="btn primary sm" data-act="addReading" data-kind="${kind}" data-meter="${id}">＋ 新增抄表</button></div>
@@ -63,7 +77,7 @@ function renderMeterPage(kind){
     </div>`;
   }).join('');
   return `
-    <div class="toolbar"><h2>${K.page}</h2><span class="muted small">共 ${K.list.length} 個${K.title}</span></div>
+    <div class="toolbar"><h2>${K.page}</h2><span class="muted small">共 ${K.list.length} 個${K.title}</span></div>${settleDueBox(due)}
     <div class="meter-grid">${cards}</div>`;
 }
 // 歷史抄表紀錄視窗
@@ -180,4 +194,22 @@ function saveSwap(kind, id, rid, back){
   if(txt && !confirm(txt)) return;
   change();
   save(); render(); done();
+}
+
+// ---------- 每季、每半年結算 ----------
+// 結算月還沒抄表的提醒框（抄表頁、帳款明細共用）
+const settleDueBox = list => list.length ? `<div class="hint-box" style="border-color:#b26a00"><b style="color:#b26a00">📅 結算月要抄表</b>
+  <div class="small">${list.map(i => esc(settleIssueText(i))).join('<br>')}</div>
+  <div class="small muted">每月／每季／每半年結算的房客：結算月抄的第一筆自動算結算，跟之前還沒結算的用量一起收（應收日＝抄表那天）。</div></div>` : '';
+// 改成結算／取消結算：跟預設一樣就不記（回到「照預設」）
+function toggleSettle(kind, id, rid, back){
+  const m = meterOf(kind, id), row = meterRows(m).find(x => x.id === rid), si = row && settleInfo(kind, id, row);
+  if(!si || si.out) return;
+  const want = !si.eff;
+  const change = () => { const x = m.readings.find(x => x.id === rid); if(want === si.auto) delete x.settle; else x.settle = want; };   // 試算會換掉物件，每次重新找
+  const txt = meterImpactText(kind, id, change, `把 ${roomCode(id)} ${row.date} 的抄表${want ? '改成結算' : '取消結算'}`, '確定要改嗎？');
+  if(txt && !confirm(txt)) return;
+  change();
+  save(); render();
+  if(back) openMeterHistory(kind, id);
 }

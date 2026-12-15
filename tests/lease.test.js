@@ -378,7 +378,7 @@ const ALL=[];
   renew(w,'2028-05-31','','year','withRent');
   const r25=rents(w);
   check('續約前照月繳（到 2027-05 那期），2027-06-01 起年繳一期 90,000', r25.includes('2027-05-01 7500、2027-06-01 90000') && !r25.includes('2027-07-01'), r25.split('、').slice(-3).join('、'));
-  check('Tenant 卡片：目前月繳，註明 2027-06-01 起年繳', (w.eval("currentPage='tenant';tenantView='current';render()"), txt(w,'#view').includes('月繳（2027-06-01 起年繳）')) && txt(w,'#view').includes('每月 5 號收款（2027-06-01 起跟房租一起收）'));
+  check('Tenant 卡片：目前月繳，註明 2027-06-01 起年繳', (w.eval("currentPage='tenant';tenantView='current';render()"), txt(w,'#view').includes('月繳（2027-06-01 起年繳）')) && txt(w,'#view').includes('每月結算（每月抄表）（2027-06-01 起跟房租一起收）'));
   check('續約紀錄寫出改了什麼', txt(w,'#view').includes('續到 2028-05-31（年繳）（水電跟房租一起收）'));
   check('續約前的水電照每月 5 號收', w.eval(`chargesOf(${T}).filter(i=>i.type==='電費').every(i=>i.due.endsWith('-05'))`));
   w=await fresh(); w.confirm=()=>true; w.eval(`${L1s}.endDate='2026-10-31'; save()`);

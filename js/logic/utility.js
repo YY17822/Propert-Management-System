@@ -120,10 +120,12 @@ function readingValueWarn(m, date, value, exceptId){
 }
 // 哪些抄表期間有向房客收費：{ set: 'kind|房號|抄表id', rooms: 'kind|房號'（這個表有收過費）}
 //   房間的表有收過費、但某一期沒有向任何房客收 → 空房、交接空檔，房東自己負擔（畫面標出來）
+//   pending：每季／每半年還沒結算的期間（等下一次結算抄表一起收）
 function billedReadings(){
-  const set = new Set(), rooms = new Set();
+  const set = new Set(), rooms = new Set(), pending = new Set();
   data.tenants.forEach(t => chargesOf(t).forEach(i => { if(i.reading){ set.add(i.kind + '|' + i.roomId + '|' + i.reading.id); rooms.add(i.kind + '|' + i.roomId); } }));
-  return { set, rooms };
+  data.tenants.forEach(t => utilPeriodsOf(t).forEach(p => { if(!p.due){ pending.add(p.kind + '|' + p.s.roomId + '|' + p.r.id); rooms.add(p.kind + '|' + p.s.roomId); } }));
+  return { set, rooms, pending };
 }
 // 依日期排序後，算出每一筆和「上一筆」的差＝用量（第一筆和初始度數比）
 //   每一筆會帶：usage 用量、fromDate 起算日（上一筆日期，第一筆用初始日期）、days 天數
@@ -176,7 +178,7 @@ function swapCutDates(m){
 // 期間文字：11/05～12/02（27 天）；沒有起算日就寫「起算日未設定」
 const periodText = r => (r.fromDate ? `${md(r.fromDate)}～${md(r.date)}（${r.days} 天）` : `?～${md(r.date)}（起算日未設定）`)
   + (r.swapParts ? `，含換表：舊表 ${r.swapParts[0]} 度＋新表 ${r.swapParts[1]} 度` : '');
-// 水電費什麼時候收：每月 5 號收款 → 抄表後的下一個 5 號；跟房租一起收 → 抄表後的下一期房租
+// 水電費什麼時候收（不用結算的方式）：跟房租一起收 → 抄表後的下一期房租；舊的每月收款（MONTHLY_SETTLE_FROM 以前的抄表）→ 抄表後的下一個 5 號
 //   收費方式用這期抄表「起算日」有效的設定（跟單價一樣；續約可以改，續約前用的度數照舊方式收）
 function utilDueDate(l, readingDate, fromDate){
   if(l && termAt(l, 'utilMode', fromDate || readingDate) === 'withRent'){
@@ -186,3 +188,117 @@ function utilDueDate(l, readingDate, fromDate){
   const [y,m,d] = readingDate.split('-').map(Number);
   return d <= 5 ? `${y}-${String(m).padStart(2,'0')}-05` : addMonths(`${y}-${String(m).padStart(2,'0')}-05`, 1);
 }
+
+/* ---------------------------------------------------------
+   每月、每季、每半年結算（水電收費方式 monthly／quarter／half）
+     不訂幾號：結算月（每月：每個月；季：3、6、9、12 月；半年：6、12 月）抄的第一筆，預設就是「結算」
+     每月收款：MONTHLY_SETTLE_FROM 以前的抄表照舊（下一個 5 號收、每筆都收），算成 'monthly5'
+     可以手動取消（r.settle = false）或補勾（r.settle = true）；沒設定＝照預設
+     中間有空去抄的表照樣算用量、照各段起算日的單價計價，但不另外收：累積到下一次結算抄表一起收（應收日＝結算那天）
+     退租那天的抄表一律結算；續約改回每月／跟房租 → 改回後的第一筆抄表把之前還沒結算的一起收
+     還沒結算的期間先不產生應收（抄表頁標「待結算」）
+     第一次結算：入住後遇到的第一個結算月（例：4 月入住、每季 → 6 月收 4～6 月）
+   --------------------------------------------------------- */
+const isPeriodicMode = mode => !!SETTLE_MONTHS[mode];
+const utilModeAt = (l, r) => {                                                           // 跟單價一樣看這期起算日
+  const m = termAt(l, 'utilMode', r.fromDate || r.date) || 'monthly';
+  return m === 'monthly' && r.date < MONTHLY_SETTLE_FROM ? 'monthly5' : m;
+};
+const notSwapOnly = x => !(x.swap && !x.swapCut);                                        // 換表不切期的那筆不算一次抄表
+// 預設是不是結算：結算月的第一筆抄表（rows＝meterRows 的結果）
+function settleAuto(rows, r, mode){
+  if(!isPeriodicMode(mode) || !notSwapOnly(r)) return false;
+  const ym = r.date.slice(0, 7);
+  if(!SETTLE_MONTHS[mode].includes(Number(ym.slice(5)))) return false;
+  const first = rows.find(x => x.date.slice(0, 7) === ym && notSwapOnly(x));
+  return !!first && first.id === r.id;
+}
+// 實際是不是結算（手動設定優先）
+function isSettleRow(rows, r, mode){
+  if(!notSwapOnly(r)) return false;
+  if(r.settle === true || r.settle === false) return r.settle;
+  return settleAuto(rows, r, mode);
+}
+// 一段入住的退租抄表日（沒有退租或還沒抄 → ''）
+const stayEndReading = (kind, s) => s.moveOut ? (handoverDate(kind, s.roomId, s.moveOut, +1) || s.moveOut) : '';
+// 一筆抄表期間的水電應收日；每季／每半年還沒結算 → ''（先不收）
+function utilDueOf(l, s, kind, rows, r){
+  if(!isPeriodicMode(utilModeAt(l, r))) return utilDueDate(l, r.date, r.fromDate);
+  const en = stayEndReading(kind, s);
+  for(const x of rows){
+    if(x.date < r.date || !notSwapOnly(x)) continue;
+    if(en && x.date > en) break;
+    if(en && x.date === en) return x.date;                                         // 退租：一律結算
+    const mx = utilModeAt(l, x);
+    if(!isPeriodicMode(mx)) return utilDueDate(l, x.date, x.fromDate);             // 續約改回每月／跟房租：跟著那一筆一起收
+    if(isSettleRow(rows, x, mx)) return x.date;
+  }
+  return '';
+}
+// 一位房客每一段可以收水電費的抄表期間：[{ kind, s, l, r, rate, due }]（due＝''：還沒結算）
+//   每一段入住，用「那間房的表」配上「那段日期」，單價用那段入住所屬合約、這期起算日的單價
+function utilPeriodsOf(t){ return cached('utilp|' + t.id, () => utilPeriodsOf_(t)); }
+function utilPeriodsOf_(t){
+  const out = [], stays = stayList(t), seen = new Set();
+  ['elec','water'].forEach(kind => {
+    stays.forEach(s => {
+      if(!s.roomId) return;
+      const l = leaseOfStay(s) || currentLease(t);
+      if(!l) return;
+      const rows = meterRows(meterOf(kind, s.roomId));
+      rows.forEach(r => {
+        if(r.usage == null || r.usage < 0) return;                     // 沒有起算度數或度數異常，不計費
+        if(!chargeableFor(l, r, s, kind)) return;                      // 不在這段入住的抄表範圍內（交接規則）
+        const key = kind + '|' + s.roomId + '|' + r.id;                // 同一間房住兩段時，同一筆抄表只算一次
+        if(seen.has(key)) return; seen.add(key);
+        const rate = rateAt(l, kind, r.fromDate);                      // 用這期起算日的單價（調價落在期中，下一期才用新價）
+        if(rate === '' || rate == null) return;
+        out.push({ kind, s, l, r, rate, due: utilDueOf(l, s, kind, rows, r) });
+      });
+    });
+  });
+  return out;
+}
+// 抄表頁：這筆抄表要不要顯示「結算」（這間房當時的房客是每月／每季／每半年結算才有）
+//   回傳 null（不適用）或 { mode, out:退租那筆, auto:預設, eff:實際 }
+function settleInfo(kind, room, r){
+  if(!notSwapOnly(r)) return null;
+  const s = (data.stays || []).filter(s => s.roomId === room && !s.needsCheck && s.moveIn && s.moveIn < r.date && (!s.moveOut || addDays(s.moveOut, 1) >= r.date))
+    .sort((a, b) => a.moveIn < b.moveIn ? 1 : -1)[0];                // 這筆抄表結束的那一段（入住當天的抄表算前一位）
+  const l = s && leaseOfStay(s);
+  if(!l || !billsKind(l, kind)) return null;
+  const mode = utilModeAt(l, r);
+  if(!isPeriodicMode(mode)) return null;
+  const rows = meterRows(meterOf(kind, room)), out = stayEndReading(kind, s) === r.date;
+  return { mode, out, auto: settleAuto(rows, r, mode), eff: out || isSettleRow(rows, r, mode) };
+}
+// 最近一個結算月的第一天（含這個月）：例 2026-12-15、每季 → 2026-12-01；2027-01-10 → 2026-12-01
+function lastSettleMonth(mode, date){
+  let y = Number(date.slice(0, 4)), m = Number(date.slice(5, 7));
+  const ms = SETTLE_MONTHS[mode], hit = ms.filter(x => x <= m).pop();
+  if(hit) m = hit; else { y -= 1; m = ms[ms.length - 1]; }
+  return `${y}-${String(m).padStart(2, '0')}-01`;
+}
+// 結算月到了還沒抄結算的表：[{ kind, room, month:'2026-12', late:已經過了那個月, tenant }]
+//   只看目前住著、入住在那個結算月之前的房客（那個月才入住的，下一個結算月才開始）
+function settleDueIssues(){
+  const now = today(), out = [], rooms = new Set(roomList());
+  (data.stays || []).forEach(s => {
+    if(s.needsCheck || !s.roomId || !rooms.has(s.roomId) || !s.moveIn || s.moveIn > now || (s.moveOut && s.moveOut <= now)) return;
+    const t = (data.tenants || []).find(x => x.id === s.tenantId), l = leaseOfStay(s);
+    if(!t || t.archived || !l) return;
+    const mode = termAt(l, 'utilMode', now);
+    if(!isPeriodicMode(mode)) return;
+    const start = lastSettleMonth(mode, now);
+    if(s.moveIn >= start) return;
+    ['elec','water'].forEach(kind => {
+      if(!billsKind(l, kind)) return;
+      const rows = meterRows(meterOf(kind, s.roomId));
+      if(rows.some(x => x.date >= start && notSwapOnly(x) && (m => !isPeriodicMode(m) || isSettleRow(rows, x, m))(utilModeAt(l, x)))) return;   // 舊規則的抄表每筆都算結算
+      out.push({ kind, room: s.roomId, month: start.slice(0, 7), late: now.slice(0, 7) > start.slice(0, 7), tenant: t });
+    });
+  });
+  return out;
+}
+const settleIssueText = i => `${i.kind === 'elec' ? '⚡ 電表' : '💧 水表'} ${roomCode(i.room)}（${i.tenant.name}）：${Number(i.month.slice(5))} 月`
+  + (i.late ? '的結算還沒抄表（補抄一筆，或在之後的抄表按「改成結算」）' : '要結算，還沒抄表');
