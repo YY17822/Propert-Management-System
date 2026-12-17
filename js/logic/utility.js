@@ -310,15 +310,18 @@ const settleIssueText = i => `${i.kind === 'elec' ? '⚡ 電表' : '💧 水表'
      還沒收款的可以改：先列出每一筆會怎麼變（應收日、先拿掉等結算、新開出），已提醒過房客的標出來
    --------------------------------------------------------- */
 // 試算變更的影響：{ lines:[會變的帳], blocked:[已收款、會被改到的帳] }
+//   比的是「變更前、變更後算出來的」（不是存著的那筆）：已收款、本來就在「合約變更待確認」的帳，這次沒改到就不算
 function utilChangeImpact(t, l, change){
   const L = ledgerFor(t), before = new Map();
   L.charges.forEach(row => { if((row.kind === 'elec' || row.kind === 'water') && row.leaseId === l.id && row.genKey) before.set(row.genKey, row); });
-  const wants = new Map(trialChange(t, change, () => generateCharges(t))
-    .filter(c => (c.kind === 'elec' || c.kind === 'water') && c.leaseId === l.id).map(c => [c.key, c]));
+  const mine = list => new Map(list.filter(c => (c.kind === 'elec' || c.kind === 'water') && c.leaseId === l.id).map(c => [c.key, c]));
+  const was = mine(generateCharges(t)), wants = mine(trialChange(t, change, () => generateCharges(t)));
   const what = c => `${KIND_TYPE[c.kind]} ${c.periodFrom || '?'}～${c.periodTo || '?'} ${money(c.amount)}`;
   const lines = [], blocked = [];
   before.forEach((row, key) => {
-    const w = wants.get(key), paid = L.paid[row.id] || 0;
+    const w = wants.get(key), v = was.get(key), paid = L.paid[row.id] || 0;
+    if(v && w && v.dueDate === w.dueDate && v.amount === w.amount) return;                  // 這次沒改到
+    if(!v && !w) return;
     let line;
     if(!w) line = `${what(row)}：先拿掉，等下一次結算抄表一起收`;
     else if(w.dueDate !== row.dueDate || w.amount !== row.amount)
@@ -327,7 +330,7 @@ function utilChangeImpact(t, l, change){
     if(paid > 0){ blocked.push(`${what(row)}（已收 ${money(paid)}）`); return; }
     lines.push(line + (row.remindedAt ? `（⚠ ${localDay(row.remindedAt)} 已經提醒過房客，改了要跟房客說明）` : ''));
   });
-  wants.forEach((w, key) => { if(!before.has(key)) lines.push(`${what(w)}：新開出，應收日 ${w.dueDate}`); });
+  wants.forEach((w, key) => { if(!before.has(key) && !was.has(key)) lines.push(`${what(w)}：新開出，應收日 ${w.dueDate}`); });
   return { lines, blocked };
 }
 // 生效日最早可以設哪天：這份合約已收款的水電費，最晚那一期起算日的隔天（沒有 → 起租日隔天）

@@ -390,6 +390,8 @@ function doRenewLease(id){
   if(!end){ alert('請填新的到期日'); return; }
   if(end <= l.endDate){ alert(`新的到期日要晚於目前的到期日 ${l.endDate}`); return; }
   if(rent !== '' && !(Number(rent) >= 0)){ alert('新月租要是數字'); return; }
+  const later = leaseUtilChanges(l).find(e => e.from >= from);          // 續約起算日之後已經有「變更收費方式」：先後順序會亂掉
+  if(um !== (l.utilMode || 'monthly') && later){ alert(`${later.from} 起已經有一次變更水電收費方式（改成${UTIL_MODE[later.utilMode]}），在續約起算日 ${from} 之後。\n\n請續約時不改水電收費方式，或先到「調整房租／單價／收費方式」刪除那次變更。`); return; }
   const apply = () => {
     const oldEnd = l.endDate;
     l.endDate = end;
