@@ -109,6 +109,7 @@ dt{color:var(--muted)} dd{margin:0}
 .rate-block .mtable{margin-top:4px;table-layout:fixed}
 .rate-block .mtable td:nth-child(1){width:55%}
 .rate-block .mtable td:nth-child(3){width:80px}
+.rate-block .mtable.util-tbl td{white-space:normal;overflow-wrap:anywhere;vertical-align:top}   /* 水電收費方式：備註長的時候換行，不蓋到刪除鈕 */
 .form.rate-form{grid-template-columns:repeat(3,minmax(0,1fr))}
 .tool-select{border:1px solid var(--line-strong);border-radius:7px;padding:6px 8px;background:#fff;color:var(--ink);font:inherit}
 .check{display:flex;align-items:center;gap:5px;cursor:pointer}

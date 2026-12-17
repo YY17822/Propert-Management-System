@@ -267,7 +267,7 @@ function utilModeBlock(t, l){
       ${e.util ? `<div class="small muted">${esc(e.util.date)} 記錄${e.util.note ? '・' + esc(e.util.note) : ''}</div>` : ''}</td>
       <td>${e.util && e === last ? `<button class="btn sm danger" data-act="deleteUtilChange" data-id="${t.id}" data-eid="${e.util.id}">刪除</button>` : ''}</td></tr>`).join('');
   return `<div class="rate-block"><div class="util-h">🧾 水電收費方式</div>
-    <div class="tbl-wrap"><table class="mtable"><tbody>
+    <div class="tbl-wrap"><table class="mtable util-tbl"><tbody>
       <tr><td>${esc(l.startDate || '起租時')}${l.startDate ? ' 起（起租）' : ''}</td><td>${esc(UTIL_MODE[ev.length ? ev[0].prev : (l.utilMode || 'monthly')] || '—')}</td><td></td></tr>${rows}
     </tbody></table></div>
     ${leaseLocked(l) ? `
