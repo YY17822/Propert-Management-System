@@ -109,6 +109,8 @@ function applyStash(o, st){
   (st.$absent || []).forEach(k => delete o[k]);
   return o;
 }
+// 租約異動用哪一組欄位：更正、變更水電收費方式、其他（續約）
+const eventSpec = kind => kind === 'correct' ? SPEC.corrections : kind === 'util' ? SPEC.utilChanges : SPEC.renewals;
 // 一般的一筆：舊 → 新（含 legacy）
 function packRow(spec, o, ctx, extra = {}, skip = []){
   const row = { id: String(o.id), ...extra, ...mapTo(spec, o, ctx) };
@@ -132,6 +134,8 @@ const SPEC = {
   renewals:    [['lease_id','leaseId','ref'],['kind','kind','t'],['event_date','date','d'],['old_end_date','fromEnd','d'],['new_end_date','toEnd','d'],['new_rent','rent','n0'],
                 ['old_pay_cycle','prevPayCycle','t'],['new_pay_cycle','payCycle','t'],['old_util_mode','prevUtilMode','t'],['new_util_mode','utilMode','t'],['note','note','t']],
   corrections: [['lease_id','leaseId','ref'],['kind','kind','t'],['event_date','date','d'],['what','what','t'],['reason','reason','t']],
+  utilChanges: [['lease_id','leaseId','ref'],['kind','kind','t'],['event_date','date','d'],['effective_from','from','d'],
+                ['old_util_mode','prevUtilMode','t'],['new_util_mode','utilMode','t'],['note','note','t']],
   stays:   [['tenant_id','tenantId','ref'],['room_id','roomId','r'],['lease_id','leaseId','ref'],['move_in','moveIn','d'],['move_out','moveOut','d0'],['needs_check','needsCheck','b']],
   meters:  [['initial_reading','initial','n'],['initial_date','initialDate','d']],
   readings:[['reading_date','date','d'],['reading','value','n'],['old_reading','oldValue','n'],['is_settle','settle','b'],['note','note','t']],
@@ -275,7 +279,7 @@ function toTables(d){
   // 租約＋調價、續約、更正
   tb.leases = (d.leases || []).map(l => packRow(SPEC.leases, l, ctx, own(R.lease(l))));
   tb.lease_rate_changes = d.leaseRateChanges.map(c => packRow(SPEC.rateChanges, c, ctx));
-  tb.lease_events = d.leaseEvents.map(e => packRow(e.kind === 'correct' ? SPEC.corrections : SPEC.renewals, e, ctx));
+  tb.lease_events = d.leaseEvents.map(e => packRow(eventSpec(e.kind), e, ctx));
   tb.stays = (d.stays || []).map(x => packRow(SPEC.stays, x, ctx, own(R.stay(x))));
   // 電表、水表、抄表（沒有任何內容的表不存，需要時畫面會再建立）
   [['elec', d.meters], ['water', d.waterMeters]].forEach(([kind, store]) => {
@@ -355,7 +359,7 @@ function fromTables(tb){
     return unpackRow(SPEC.leases, { ...r, legacy: st && Object.keys(st).length ? st : null }, ctx);
   });
   d.leaseRateChanges = T('lease_rate_changes').map(r => unpackRow(SPEC.rateChanges, r, ctx));
-  d.leaseEvents = T('lease_events').map(r => unpackRow(r.kind === 'correct' ? SPEC.corrections : SPEC.renewals, r, ctx));
+  d.leaseEvents = T('lease_events').map(r => unpackRow(eventSpec(r.kind), r, ctx));
   d.stays = T('stays').map(r => unpackRow(SPEC.stays, r, ctx));
   // 房客目前住哪間：還沒退租的入住紀錄（第一筆）；畫面程式還在讀 t.roomId，讀檔時算好放上去
   const openRoom = new Map();

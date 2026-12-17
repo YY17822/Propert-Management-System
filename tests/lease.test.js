@@ -651,7 +651,7 @@ const ALL=[];
   w=await fresh(); const b40=bal(w);
   w.eval(`openTenantForm(${T})`);
   check('月租、繳費週期、電費、水費、水電收費方式、押金都鎖住', ['rent','payCycle','elecRate','waterRate','utilMode','deposit'].every(k=>w.document.querySelector('#f_'+k).disabled));
-  check('說明各欄位要用哪個功能改', txt(w,'#modalBox').includes('用「調整單價」') && txt(w,'#modalBox').includes('在「續約」時調整') && txt(w,'#modalBox').includes('押金打錯：用「更正」'));
+  check('說明各欄位要用哪個功能改', txt(w,'#modalBox').includes('用「調整房租／單價／收費方式」') && txt(w,'#modalBox').includes('在「續約」時調整') && txt(w,'#modalBox').includes('押金打錯：用「更正」'));
   w.eval("$('#f_payCycle').disabled=false; $('#f_payCycle').value='quarter'; $('#f_rent').disabled=false; $('#f_rent').value='8000'; $('#f_phone').value='0900-000-000'; click('[data-act=\"saveTenant\"]')");
   check('就算畫面被改過，存檔也不會改到合約（帳不變），房客資料照常存', bal(w)===b40 && w.eval(`${L1s}.payCycle`)==='month' && w.eval(`${L1s}.rent`)===7500 && w.eval(`${T}.phone`)==='0900-000-000', `${b40} → ${bal(w)}`);
   w.eval("data.tenants.push({id:'N',name:'新人'}); data.leases.push({id:'LN',tenantId:'N',roomId:'room:103',startDate:'2027-01-01',endDate:'2027-12-31',rent:7000,payCycle:'month',deposit:14000,rateChanges:[],rentAdjust:{}}); save(); openTenantForm(data.tenants.find(t=>t.id==='N'))");

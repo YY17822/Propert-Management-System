@@ -67,10 +67,11 @@ const SCHEMA = {
     kind:           { type:'enum', req:true, opts:['rent','elec','water'] },
     effective_from: { type:'date', req:true },
     rate:           { type:'money', req:true } } },
-  lease_events: { label:'租約異動', cols: {
+  lease_events: { label:'租約異動', labels: { effective_from:'生效日' }, cols: {
     lease_id:      { type:'ref', to:'leases', req:true },
-    kind:          { type:'enum', req:true, opts:['renew','correct','terminate'] },
+    kind:          { type:'enum', req:true, opts:['renew','correct','terminate','util'] },   // util：合約期間變更水電收費方式
     event_date:    { type:'date' },
+    effective_from:{ type:'date' },                // util：從哪天起算的抄表期間用新方式
     old_end_date:  { type:'date' }, new_end_date:  { type:'date' },
     new_rent:      { type:'money' },
     old_pay_cycle: { type:'enum', opts:CYCLE_OPTS }, new_pay_cycle: { type:'enum', opts:CYCLE_OPTS },

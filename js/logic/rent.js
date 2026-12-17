@@ -8,6 +8,8 @@
 const leaseRateChanges = l => l && l.id ? rowsWhere('leaseRateChanges', 'leaseId', l.id) : [];
 const leaseRenewals = l => l && l.id ? rowsWhere('leaseEvents', 'leaseId', l.id).filter(e => e.kind === 'renew') : [];
 const leaseCorrections = l => l && l.id ? rowsWhere('leaseEvents', 'leaseId', l.id).filter(e => e.kind === 'correct') : [];
+//   合約期間變更水電收費方式：data.leaseEvents kind:'util' { date:記錄日, from:生效日, prevUtilMode, utilMode, note }
+const leaseUtilChanges = l => l && l.id ? rowsWhere('leaseEvents', 'leaseId', l.id).filter(e => e.kind === 'util').sort((a,b) => a.from < b.from ? -1 : 1) : [];
 //   房租：每一期用「那期第一天」有效的月租；生效日在期中的話，從下一期開始適用
 //   電費、水費：用每一期抄表期間「起算日」當天有效的單價
 //   （調價日落在抄表期間中間 → 這一期還是舊價，下一次抄表的期間才用新價）
@@ -18,23 +20,29 @@ function rateAt(l, kind, date){
     .sort((a,b) => a.from < b.from ? -1 : 1).forEach(c => { rate = c.rate; });
   return rate;
 }
-// 繳費週期、水電收費方式：續約時可以改，從續約起算日（原到期日隔天）生效
-//   l.payCycle／l.utilMode 是最新的設定；改過的那次續約紀錄留下改之前的值（prevPayCycle／prevUtilMode）
+// 繳費週期、水電收費方式：續約時可以改，從續約起算日（原到期日隔天）生效；水電收費方式也可以在合約期間變更（指定生效日）
+//   l.payCycle／l.utilMode 是最新的設定；每次改都留下改之前的值（續約紀錄的 prevPayCycle／prevUtilMode、變更紀錄的 prevUtilMode）
+//   termEvents(l, key) → 變更點 [{ at:生效日, prev, next }]（依生效日）
 //   termAt(l, 'payCycle'|'utilMode', 日期) → 那天有效的設定
+function termEvents(l, key){
+  const prevKey = key === 'payCycle' ? 'prevPayCycle' : 'prevUtilMode';
+  const ev = leaseRenewals(l).filter(r => r[prevKey] !== undefined).map(r => ({ at: addDays(r.fromEnd, 1), prev: r[prevKey], next: r[key] }));
+  if(key === 'utilMode') leaseUtilChanges(l).forEach(e => ev.push({ at: e.from, prev: e.prevUtilMode, next: e.utilMode, util: e }));
+  return ev.sort((a,b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
+}
 function termAt(l, key, date){
   if(!l) return '';
-  const prevKey = key === 'payCycle' ? 'prevPayCycle' : 'prevUtilMode';
-  const rs = leaseRenewals(l).filter(r => r[prevKey] !== undefined).sort((a,b) => a.fromEnd < b.fromEnd ? -1 : 1);
-  if(!rs.length) return l[key];
-  let v = rs[0][prevKey];
-  rs.forEach((r, k) => { if(date >= addDays(r.fromEnd, 1)) v = k === rs.length - 1 ? l[key] : r[key]; });
+  const ev = termEvents(l, key);
+  if(!ev.length) return l[key];
+  let v = ev[0].prev;
+  ev.forEach((e, k) => { if(date >= e.at) v = k === ev.length - 1 ? l[key] : e.next; });
   return v;
 }
-// 畫面顯示：今天有效的設定；續約改的還沒生效 → 加註「（某天起 新設定）」
+// 畫面顯示：今天有效的設定；之後才生效的改變 → 加註「（某天起 新設定）」
 function termText(l, key){
   const dict = key === 'payCycle' ? PAY_CYCLE : UTIL_MODE, now = today(), cur = termAt(l, key, now);
-  const next = leaseRenewals(l).filter(r => r[key] !== undefined && addDays(r.fromEnd, 1) > now).sort((a,b) => a.fromEnd < b.fromEnd ? -1 : 1)[0];
-  return (dict[cur] || '—') + (next && next[key] !== cur ? `（${addDays(next.fromEnd, 1)} 起${dict[next[key]] || ''}）` : '');
+  const next = termEvents(l, key).find(e => e.at > now);
+  return (dict[cur] || '—') + (next && next.next !== cur ? `（${next.at} 起${dict[next.next] || ''}）` : '');
 }
 const rateChangesOf = (l, kind) => leaseRateChanges(l).filter(c => c.kind === kind).sort((a,b) => a.from < b.from ? -1 : 1);
 

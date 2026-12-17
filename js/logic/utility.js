@@ -302,3 +302,38 @@ function settleDueIssues(){
 }
 const settleIssueText = i => `${i.kind === 'elec' ? '⚡ 電表' : '💧 水表'} ${roomCode(i.room)}（${i.tenant.name}）：${Number(i.month.slice(5))} 月`
   + (i.late ? '的結算還沒抄表（補抄一筆，或在之後的抄表按「改成結算」）' : '要結算，還沒抄表');
+
+/* ---------------------------------------------------------
+   合約期間變更水電收費方式（data.leaseEvents kind:'util'）
+     從生效日起算的抄表期間用新方式；起算日在生效日之前的照舊
+     已收款（含部分收款）的水電費不能被改到 → 擋下來，告訴使用者最早可以設哪天
+     還沒收款的可以改：先列出每一筆會怎麼變（應收日、先拿掉等結算、新開出），已提醒過房客的標出來
+   --------------------------------------------------------- */
+// 試算變更的影響：{ lines:[會變的帳], blocked:[已收款、會被改到的帳] }
+function utilChangeImpact(t, l, change){
+  const L = ledgerFor(t), before = new Map();
+  L.charges.forEach(row => { if((row.kind === 'elec' || row.kind === 'water') && row.leaseId === l.id && row.genKey) before.set(row.genKey, row); });
+  const wants = new Map(trialChange(t, change, () => generateCharges(t))
+    .filter(c => (c.kind === 'elec' || c.kind === 'water') && c.leaseId === l.id).map(c => [c.key, c]));
+  const what = c => `${KIND_TYPE[c.kind]} ${c.periodFrom || '?'}～${c.periodTo || '?'} ${money(c.amount)}`;
+  const lines = [], blocked = [];
+  before.forEach((row, key) => {
+    const w = wants.get(key), paid = L.paid[row.id] || 0;
+    let line;
+    if(!w) line = `${what(row)}：先拿掉，等下一次結算抄表一起收`;
+    else if(w.dueDate !== row.dueDate || w.amount !== row.amount)
+      line = `${what(row)}：${w.dueDate !== row.dueDate ? `應收日 ${row.dueDate} → ${w.dueDate}` : ''}${w.amount !== row.amount ? `${w.dueDate !== row.dueDate ? '，' : ''}金額 → ${money(w.amount)}` : ''}`;
+    else return;
+    if(paid > 0){ blocked.push(`${what(row)}（已收 ${money(paid)}）`); return; }
+    lines.push(line + (row.remindedAt ? `（⚠ ${localDay(row.remindedAt)} 已經提醒過房客，改了要跟房客說明）` : ''));
+  });
+  wants.forEach((w, key) => { if(!before.has(key)) lines.push(`${what(w)}：新開出，應收日 ${w.dueDate}`); });
+  return { lines, blocked };
+}
+// 生效日最早可以設哪天：這份合約已收款的水電費，最晚那一期起算日的隔天（沒有 → 起租日隔天）
+function utilChangeMinFrom(t, l){
+  const L = ledgerFor(t);
+  const last = L.charges.filter(r => (r.kind === 'elec' || r.kind === 'water') && r.leaseId === l.id && (L.paid[r.id] || 0) > 0 && r.periodFrom)
+    .map(r => r.periodFrom).sort().pop();
+  return addDays(last || l.startDate, 1);
+}

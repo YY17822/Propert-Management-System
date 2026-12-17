@@ -40,6 +40,7 @@ function personCard(t){
       </dl>
       ${periodDayNote(l) ? `<div class="small muted" style="margin-top:4px">📅 ${esc(periodDayNote(l))}</div>` : ''}
       ${leaseRenewals(l).length ? `<div class="small muted" style="margin-top:4px">續約紀錄：${leaseRenewals(l).map(r => `${esc(r.date)} 續到 ${esc(r.toEnd)}${[r.rent !== '' && r.rent != null ? `月租 ${money(r.rent)}` : '', r.payCycle !== undefined ? PAY_CYCLE[r.payCycle] : '', r.utilMode !== undefined ? '水電' + UTIL_MODE[r.utilMode] : ''].filter(Boolean).map(x => `（${x}）`).join('')}`).join('、')}</div>` : ''}
+      ${leaseUtilChanges(l).length ? `<div class="small muted" style="margin-top:2px">水電收費方式變更：${leaseUtilChanges(l).map(e => `${esc(e.date)} 記錄：${esc(e.from)} 起改為${esc(UTIL_MODE[e.utilMode] || e.utilMode)}${e.note ? `（${esc(e.note)}）` : ''}`).join('、')}</div>` : ''}
       ${leaseCorrections(l).length ? `<div class="small muted" style="margin-top:2px">更正紀錄：${leaseCorrections(l).map(c => `${esc(c.date)} ${esc(c.what)}（${esc(c.reason)}）`).join('、')}</div>` : ''}
       ${others.length ? `<div class="small muted" style="margin-top:4px">其他合約：${others.map(o => `${esc(roomCode(o.roomId) || '—')} ${esc(o.startDate)}～${esc(o.terminatedAt || o.endDate || '')}（${LEASE_STATE[leaseState(o)]}）`
           + (t.archived || o.completedAt ? '' : ` <button class="btn sm" data-act="correctLease" data-id="${t.id}" data-lease="${o.id}" title="起租日、到期日打錯時使用">更正</button>`)
@@ -58,7 +59,7 @@ function personCard(t){
         ${t.archived
           ? `<button class="btn sm" data-act="restoreTenant" data-id="${t.id}">移回目前房客</button>`
           : `<button class="btn sm" data-act="editTenant" data-id="${t.id}">編輯</button>
-             <button class="btn sm" data-act="openRates" data-id="${t.id}">調整單價／房租</button>
+             <button class="btn sm" data-act="openRates" data-id="${t.id}">調整房租／單價／收費方式</button>
              ${canRenew(l) ? `<button class="btn sm" data-act="renewLease" data-id="${t.id}">續約</button>` : ''}
              ${canTerminate(l) ? `<button class="btn sm" data-act="terminateLease" data-id="${t.id}">解約</button>` : ''}
              ${canEditTerminate(l) ? `<button class="btn sm" data-act="terminateLease" data-id="${t.id}" data-lease="${l.id}">修改解約日</button>` : ''}
@@ -134,8 +135,9 @@ function openTenantForm(t){
       <label>起租日<input id="f_startDate" type="date" value="${esc(l.startDate)}" ${leaseLocked(l) ? 'disabled' : ''}></label>
       <label>到期日<input id="f_endDate" type="date" value="${esc(l.endDate)}" ${leaseLocked(l) ? 'disabled' : ''}></label>
       ${leaseLocked(l) ? `<div class="small muted full">房客已經入住，合約條件已鎖住（改了會從起租日整份重算，連過去的帳一起改掉）：<br>
-        ・月租、電費、水費單價：用「調整單價」，從某天起生效<br>
-        ・繳費週期、水電收費方式：在「續約」時調整，從續約起算日生效<br>
+        ・月租、電費、水費單價：用「調整房租／單價／收費方式」，從某天起生效<br>
+        ・水電收費方式：用「調整房租／單價／收費方式」從某天起變更（已收款的帳不會被改到），或在「續約」時調整<br>
+        ・繳費週期：在「續約」時調整，從續約起算日生效<br>
         ・起租日、到期日、押金打錯：用「更正」（要寫原因、先列出影響）；延長請用「續約」、提前結束請用「解約」</div>` : ''}
       <label>月租金（起租時）<input id="f_rent" type="number" min="0" value="${esc(l.rent)}" ${leaseLocked(l) ? 'disabled' : ''}></label>
       <label>繳費週期<select id="f_payCycle" ${leaseLocked(l) ? 'disabled' : ''}>${opt(PAY_CYCLE, l.payCycle || 'month')}</select></label>
@@ -222,9 +224,10 @@ function openRates(id){
       </tbody></table></div></div>`;
   };
   openModal(`
-    <h3>調整單價／房租・${esc(t.name)}${l.roomId ? `（${esc(roomCode(l.roomId))} 合約）` : ''}</h3>
+    <h3>調整房租／單價／收費方式・${esc(t.name)}${l.roomId ? `（${esc(roomCode(l.roomId))} 合約）` : ''}</h3>
     <div class="small muted" style="margin-bottom:10px">電費、水費用每期抄表「起算日」有效的單價（調價日落在抄表期間中間，這一期還是舊價，下一期才用新價）；房租每一期用「那期第一天」有效的月租（生效日在期中，從下一期開始）。新增未來的調整，已經過去的帳不會變。</div>
     ${table('rent')}${table('elec')}${table('water')}
+    ${utilModeBlock(t, l)}
     <div class="section">新增調整</div>
     <div class="form rate-form">
       <label>項目<select id="rt_kind"><option value="rent">房租（月租）</option><option value="elec">電費</option><option value="water">水費</option></select></label>
@@ -255,6 +258,61 @@ function deleteRate(id, cid){
   if(!confirm(`確定刪除「${c.from} 起${c.kind === 'rent' ? '月租' : '每度'} ${money(c.rate)}」這筆調整？`
       + (imp ? `\n\n會改到「已經到期」的帳：\n\n${imp}` : ''))) return;
   data.leaseRateChanges = data.leaseRateChanges.filter(x => x.id !== cid);
+  save(); render(); openRates(id);
+}
+// ---------- 合約期間變更水電收費方式 ----------
+function utilModeBlock(t, l){
+  const ev = termEvents(l, 'utilMode'), last = ev[ev.length - 1];
+  const rows = ev.map(e => `<tr><td>${esc(e.at)} 起${e.util ? '' : '（續約）'}</td><td>${esc(UTIL_MODE[e.next] || e.next)}
+      ${e.util ? `<div class="small muted">${esc(e.util.date)} 記錄${e.util.note ? '・' + esc(e.util.note) : ''}</div>` : ''}</td>
+      <td>${e.util && e === last ? `<button class="btn sm danger" data-act="deleteUtilChange" data-id="${t.id}" data-eid="${e.util.id}">刪除</button>` : ''}</td></tr>`).join('');
+  return `<div class="rate-block"><div class="util-h">🧾 水電收費方式</div>
+    <div class="tbl-wrap"><table class="mtable"><tbody>
+      <tr><td>${esc(l.startDate || '起租時')}${l.startDate ? ' 起（起租）' : ''}</td><td>${esc(UTIL_MODE[termAt(l, 'utilMode', l.startDate || '')] || '—')}</td><td></td></tr>${rows}
+    </tbody></table></div>
+    ${leaseLocked(l) ? `
+    <div class="small muted" style="margin:8px 0 6px">合約期間跟房客講好換收費方式時用：從生效日起算的抄表期間用新方式，之前的照舊。已經收款的帳不會被改到；還沒收款的帳會先列出怎麼變，讓你確認。</div>
+    <div class="form rate-form">
+      <label>新的收費方式<select id="uc_mode">${Object.entries(UTIL_MODE).filter(([k]) => k !== (l.utilMode || 'monthly')).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></label>
+      <label>生效日<input type="date" id="uc_from" value="${today()}"></label>
+      <label>備註<input id="uc_note" placeholder="例如：跟房客協議，已簽變更協議"></label>
+    </div>
+    <div style="display:flex;justify-content:flex-end;margin-top:8px"><button class="btn sm" data-act="addUtilChange" data-id="${t.id}">變更收費方式</button></div>`
+    : '<div class="small muted" style="margin-top:6px">還沒入住：直接按「編輯」改水電費收費方式。</div>'}</div>`;
+}
+// 檢查影響：已收款的會被改到 → 擋下來（回傳 false）；有還沒收款的會變 → 列出來確認
+function confirmUtilChange(t, l, change, title, minFrom){
+  const imp = utilChangeImpact(t, l, change);
+  if(imp.blocked.length){
+    alert(`${title}，會改到已經收款的水電費，帳會對不上，不能變更：\n\n・${imp.blocked.join('\n・')}`
+      + (minFrom ? `\n\n生效日最早可以設 ${minFrom}（最後一筆已收款水電費那期起算日的隔天）。` : ''));
+    return false;
+  }
+  if(imp.lines.length) return confirm(`${title}，會改到這些還沒收款的水電費：\n\n・${imp.lines.join('\n・')}\n\n確定要變更嗎？`);
+  return confirm(`${title}？\n\n已經開出的帳都不受影響。`);
+}
+function addUtilChange(id){
+  const t = data.tenants.find(x => x.id === id), l = currentLease(t);
+  const mode = $('#uc_mode').value, from = $('#uc_from').value, note = $('#uc_note').value.trim(), cur = l.utilMode || 'monthly';
+  if(!from){ alert('請選擇生效日'); return; }
+  if(!leaseLocked(l)){ alert('還沒入住：請直接按「編輯」改水電費收費方式。'); return; }
+  if(l.startDate && from < l.startDate){ alert(`生效日不能早於起租日 ${l.startDate}。要整份合約都改，生效日設起租日就可以。`); return; }   // 設起租日＝整份合約改（已收款的帳一樣不會被改到）
+  const last = termEvents(l, 'utilMode').pop();
+  if(last && from <= last.at){ alert(`生效日要在 ${last.at} 之後（${last.at} 起已經有一次${last.util ? '變更' : '續約改收費方式'}）。`); return; }
+  if(mode === cur){ alert('跟目前的收費方式一樣'); return; }
+  const rec = { id:'uc' + Date.now(), leaseId:l.id, kind:'util', date: today(), from, prevUtilMode: cur, utilMode: mode, note };
+  const change = () => { data.leaseEvents.push(rec); l.utilMode = mode; };
+  if(!confirmUtilChange(t, l, change, `從 ${from} 起把水電收費方式改成「${UTIL_MODE[mode]}」`, utilChangeMinFrom(t, l))) return;
+  change();
+  save(); render(); openRates(id);
+}
+function deleteUtilChange(id, eid){
+  const t = data.tenants.find(x => x.id === id), l = currentLease(t), e = data.leaseEvents.find(x => x.id === eid);
+  const last = termEvents(l, 'utilMode').pop();
+  if(!e || !last || last.util !== e){ alert('只能刪除最後一次的變更'); return; }
+  const change = () => { data.leaseEvents = data.leaseEvents.filter(x => x.id !== eid); l.utilMode = e.prevUtilMode; };
+  if(!confirmUtilChange(t, l, change, `刪除「${e.from} 起改成${UTIL_MODE[e.utilMode]}」這次變更（改回「${UTIL_MODE[e.prevUtilMode]}」）`)) return;
+  change();
   save(); render(); openRates(id);
 }
 function archiveTenant(id){
