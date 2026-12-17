@@ -268,7 +268,7 @@ function utilModeBlock(t, l){
       <td>${e.util && e === last ? `<button class="btn sm danger" data-act="deleteUtilChange" data-id="${t.id}" data-eid="${e.util.id}">刪除</button>` : ''}</td></tr>`).join('');
   return `<div class="rate-block"><div class="util-h">🧾 水電收費方式</div>
     <div class="tbl-wrap"><table class="mtable"><tbody>
-      <tr><td>${esc(l.startDate || '起租時')}${l.startDate ? ' 起（起租）' : ''}</td><td>${esc(UTIL_MODE[termAt(l, 'utilMode', l.startDate || '')] || '—')}</td><td></td></tr>${rows}
+      <tr><td>${esc(l.startDate || '起租時')}${l.startDate ? ' 起（起租）' : ''}</td><td>${esc(UTIL_MODE[ev.length ? ev[0].prev : (l.utilMode || 'monthly')] || '—')}</td><td></td></tr>${rows}
     </tbody></table></div>
     ${leaseLocked(l) ? `
     <div class="small muted" style="margin:8px 0 6px">合約期間跟房客講好換收費方式時用：從生效日起算的抄表期間用新方式，之前的照舊。已經收款的帳不會被改到；還沒收款的帳會先列出怎麼變，讓你確認。</div>
