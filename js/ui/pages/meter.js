@@ -60,8 +60,7 @@ function renderMeterPage(kind){
       </div>
 
       <div class="form meter-form">
-        <label>初始度數<input type="number" min="0" data-chg="initial" data-kind="${kind}" data-meter="${id}" value="${esc(m.initial)}" placeholder="例如 1200"></label>
-        <label>初始日期<input type="date" data-chg="initialDate" data-kind="${kind}" data-meter="${id}" value="${esc(m.initialDate||'')}"></label>
+        ${initialFields(kind, id, m)}
         <label>抄表日期<input type="date" id="md_${d}" value="${today()}"></label>
         <label>抄表度數<input type="number" min="0" id="mv_${d}" data-kind="${kind}" data-meter="${id}" placeholder="輸入度數"></label>
       </div>
@@ -212,4 +211,68 @@ function toggleSettle(kind, id, rid, back){
   change();
   save(); render();
   if(back) openMeterHistory(kind, id);
+}
+
+// ---------- 初始度數、初始日期 ----------
+//   還沒填：直接輸入；填好之後變灰、不能直接改（避免不小心改到），要按「修改」開視窗改
+const hasInitial = m => m.initial !== '' && m.initial != null;
+function initialFields(kind, id, m){
+  const lockV = hasInitial(m), lockD = !!m.initialDate;
+  const btn = lockV || lockD ? `<button class="btn sm init-edit" data-act="editInitial" data-kind="${kind}" data-meter="${id}" title="修改初始度數、初始日期">修改</button>` : '';
+  return `<label>初始度數${lockV ? `<input type="number" class="locked" value="${esc(m.initial)}" disabled title="要改請按「修改」">`
+      : `<input type="number" min="0" data-chg="initial" data-kind="${kind}" data-meter="${id}" value="" placeholder="例如 1200">`}</label>
+    <label><span>初始日期${btn}</span>${lockD ? `<input type="date" class="locked" value="${esc(m.initialDate)}" disabled title="要改請按「修改」">`
+      : `<input type="date" data-chg="initialDate" data-kind="${kind}" data-meter="${id}" value="">`}</label>`;
+}
+// 第一筆抄表（換表那筆不算）：改初始度數會重算它的用量
+const firstReading = m => [...m.readings].sort((a, b) => a.date < b.date ? -1 : 1)[0] || null;
+function openEditInitial(kind, id){
+  const m = meterOf(kind, id), K = METER_KINDS[kind];
+  openModal(`
+    <h3>修改初始度數・${K.label(id)}</h3>
+    <div class="small muted" style="margin-bottom:10px;line-height:1.6">初始度數、初始日期只在第一次設定這個表的時候填，是第一期用量的起算點。<br>
+      改了只會重算<b>第一期</b>的用量（之後每一期都是跟前一筆抄表比，不受影響）；會改到房客的水電費的話，存檔前會先列出來。</div>
+    <div class="form">
+      <label>初始度數<input type="number" min="0" id="ei_value" value="${esc(m.initial)}" placeholder="例如 1200"></label>
+      <label>初始日期<input type="date" id="ei_date" value="${esc(m.initialDate || '')}"></label>
+    </div>
+    <div id="ei_preview" class="hint-box small" style="margin-top:10px">${initialPreview(m, m.initial, m.initialDate)}</div>
+    <div class="form-actions">
+      <button class="btn" data-act="closeModal">取消</button>
+      <button class="btn primary" data-act="saveInitial" data-kind="${kind}" data-meter="${id}">儲存</button>
+    </div>`);
+  $('#ei_value').dataset.kind = kind; $('#ei_value').dataset.meter = id;
+}
+// 預覽：目前第一期 → 改完的第一期
+function initialPreview(m, value, date){
+  const f = firstReading(m);
+  if(!f) return '這個表還沒有抄表紀錄，改了不影響任何用量。';
+  const v = value === '' || value == null ? null : Number(value);
+  const cur = meterRows(m).find(r => r.id === f.id);
+  const base = f.swap ? Number(f.oldValue) : f.value;                       // 第一筆是換表：跟舊表最後度數比
+  const now = cur && cur.usage != null ? `${cur.usage} 度・${periodText(cur)}` : '算不出來（沒有初始度數或日期）';
+  const after = v == null ? '算不出來（沒有初始度數）' : !date ? `${base - v} 度，但沒有初始日期，第一期無法計費` : `${base - v} 度・${md(date)}～${md(f.date)}（${daysBetween(date, f.date)} 天）`;
+  return `第一筆抄表：${esc(f.date)}・${f.swap ? `換表（舊表最後 ${f.oldValue} 度）` : f.value + ' 度'}<br>第一期用量：目前 ${esc(now)} → 改完 <b>${esc(after)}</b>`
+    + (v != null && base - v < 0 ? '<br><span class="warn">⚠ 初始度數比第一筆抄表大，第一期會變成負數、不會計費</span>' : '');
+}
+function updateInitialPreview(){
+  const el = $('#ei_value'); if(!el) return;
+  const m = meterOf(el.dataset.kind, el.dataset.meter);
+  $('#ei_preview').innerHTML = initialPreview(m, $('#ei_value').value, $('#ei_date').value);
+}
+function saveInitial(kind, id){
+  const m = meterOf(kind, id), raw = $('#ei_value').value, date = $('#ei_date').value;
+  const value = raw === '' ? '' : Number(raw);
+  if(raw !== '' && !(value >= 0)){ alert('初始度數要是 0 以上的數字'); return; }
+  const first = m.readings.map(r => r.date).sort()[0];
+  if(date && first && date >= first){ alert(`初始日期要早於第一筆抄表 ${first}`); return; }
+  if(value === m.initial && date === (m.initialDate || '')){ closeModal(); return; }
+  if(value === '' && m.readings.length && !confirm('清掉初始度數後，第一筆抄表算不出用量，不會計費。確定嗎？')) return;
+  const what = [value !== m.initial ? `初始度數 ${m.initial === '' ? '（空白）' : m.initial} → ${value === '' ? '（空白）' : value}` : '',
+                date !== (m.initialDate || '') ? `初始日期 ${m.initialDate || '（空白）'} → ${date || '（空白）'}` : ''].filter(Boolean).join('、');
+  const change = () => { m.initial = value; m.initialDate = date; };
+  const txt = meterImpactText(kind, id, change, `修改 ${roomCode(id)} ${kind === 'elec' ? '電表' : '水表'}：${what}`, '確定要修改嗎？');
+  if(!confirm(txt || `修改 ${roomCode(id)} ${kind === 'elec' ? '電表' : '水表'}：${what}\n\n不會改到任何房客的水電費。確定要修改嗎？`)) return;
+  change();
+  save(); closeModal(); render();
 }

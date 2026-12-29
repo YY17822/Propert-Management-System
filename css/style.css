@@ -372,3 +372,7 @@ header .brand.brand-box{display:flex;flex-direction:column;align-items:flex-star
 .conn-light.red i{background:#d64545;box-shadow:0 0 0 3px rgba(214,69,69,.2)}
 .conn-light.red span{color:#d64545;font-weight:600}
 @media (max-width:600px){ .conn-light span{display:none} }
+
+/* 初始度數、初始日期：填好之後變灰，要按「修改」才能改 */
+.meter-form input.locked{background:#f1efea;color:var(--muted);cursor:not-allowed}
+.meter-form .init-edit{margin-left:6px;padding:0 8px;font-size:11px;line-height:18px}

@@ -193,6 +193,8 @@ const ACTIONS = {
   meterHistory: el => openMeterHistory(el.dataset.kind, el.dataset.meter),
   addUtilChange: el => addUtilChange(el.dataset.id),
   deleteUtilChange: el => deleteUtilChange(el.dataset.id, el.dataset.eid),
+  editInitial:  el => openEditInitial(el.dataset.kind, el.dataset.meter),
+  saveInitial:  el => saveInitial(el.dataset.kind, el.dataset.meter),
   toggleSettle: el => toggleSettle(el.dataset.kind, el.dataset.meter, el.dataset.id, !!el.dataset.back),
   deleteReading:el => deleteReading(el.dataset.kind, el.dataset.meter, el.dataset.id),
   editReading:  el => openEditReading(el.dataset.kind, el.dataset.meter, el.dataset.id, !!el.dataset.back),
@@ -283,6 +285,7 @@ document.addEventListener('change', e => {
 // 在抄表度數欄按 Enter 也可以新增
 document.addEventListener('input', e => { if(e.target.dataset && e.target.dataset.set && e.target.tagName === 'TEXTAREA' && !blockedInput(e.target)) saveSetting(e.target); });
 document.addEventListener('input', e => { if(e.target.id && e.target.id.startsWith('r_')) updateRefundForm(); });
+document.addEventListener('input', e => { if(e.target.id === 'ei_value' || e.target.id === 'ei_date') updateInitialPreview(); });   // 修改初始度數：預覽第一期用量
 // 備忘錄搜尋：用注音、拼音等輸入法打字時，選字還沒完成（composing）就不要重畫畫面，
 // 不然會把還在組字的注音符號一起當成文字留下來；選完字（compositionend）才更新結果
 const SEARCH_BOXES = { noteQuery: v => noteQuery = v, contractQuery: v => contractQuery = v };
