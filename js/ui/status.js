@@ -18,7 +18,7 @@ const WRITE_ACTS = new Set(('newNote saveNote deleteNote editNote pickNoteColor 
   + 'addRefund deleteRefund addPayment deletePayment addReading deleteReading editReading saveReading toggleSettle editInitial saveInitial openSwap editSwap saveSwap loadSample '
   + 'openPropertyForm saveProperty deleteProperty addRoom moveRoom deleteRoom addBankAccount deleteBankAccount').split(' '));
 // 會改動資料的輸入欄位
-const WRITE_INPUTS = '[data-chg],[data-set],[data-bank],[data-acct],[data-prop],[data-room-f],[data-baf],#newRoomCode,#backupRemind,#newBankName,#miscInput,#miscCompress,#newBillType,#newOpexType,#newMaintType,[data-expcat],#newExpCatName,#newExpCatBase,.new-cat-type,[id^="mv_"],[id^="md_"],#p_amount,#p_date,#p_note,.p_chk,.p_use,#ep_amount,.ep_chk,.ep_use';
+const WRITE_INPUTS = '[data-chg],[data-set],[data-bank],[data-acct],[data-prop],[data-room-f],[data-baf],#newRoomCode,#backupRemind,#newBankName,#miscInput,#miscCompress,#newBillType,#newOpexType,#newMaintType,[data-expcat],#newExpCatName,#newExpCatBase,.new-cat-type,[id^="mv_"],[id^="md_"],[id^="mn_"],#p_amount,#p_date,#p_note,.p_chk,.p_use,#ep_amount,.ep_chk,.ep_use';
 
 const writeBlocked = () => !canWrite() || !!StoreState.conflict;
 const brokenLabels = () => StoreState.broken.map(b => b.label).join('、');

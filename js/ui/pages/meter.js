@@ -42,6 +42,7 @@ function readingRow(kind, id, r, inHistory){
   return `<tr><td>${esc(r.date)}</td><td class="num">${r.value}</td>
     <td class="num">${r.usage==null ? '—' : r.usage<0 ? '<span class="warn">比上次小</span>' : r.usage+' 度'}
       ${r.usage!=null ? `<div class="period">${periodText(r)}</div>` : ''}${st.tag}${pendTag}
+      ${r.note ? `<div class="small muted reading-note">📝 ${esc(r.note)}</div>` : ''}
       ${free ? '<div class="small muted" title="這段期間沒有房客（空房、舊房客搬走到新房客入住之間），由房東自行負擔">沒有向房客收費</div>' : ''}</td>
     ${acts}</tr>`;
 }
@@ -63,6 +64,7 @@ function renderMeterPage(kind){
         ${initialFields(kind, id, m)}
         <label>抄表日期<input type="date" id="md_${d}" value="${today()}"></label>
         <label>抄表度數<input type="number" min="0" id="mv_${d}" data-kind="${kind}" data-meter="${id}" placeholder="輸入度數"></label>
+        <label class="full">備註<input id="mn_${d}" data-kind="${kind}" data-meter="${id}" placeholder="選填，例如：表面起霧、房客不在家由管理員陪同"></label>
       </div>
       ${m.initial !== '' && m.initial != null && !m.initialDate ? '<div class="warn small" style="margin-top:6px">⚠ 有初始度數但沒填初始日期：第一期不知道從哪天算起，無法計費</div>'
         : m.initial === '' && m.readings.length ? '<div class="warn small" style="margin-top:6px">⚠ 沒有初始度數：第一筆抄表算不出用量，不會計費</div>' : ''}${due.filter(i => i.room === id).map(i => `<div class="warn small" style="margin-top:6px">⚠ ${esc(settleIssueText(i))}</div>`).join('')}
@@ -93,14 +95,14 @@ function openMeterHistory(kind, id){
     <div class="form-actions"><button class="btn" data-act="closeModal">關閉</button></div>`);
 }
 function addReading(kind, id){
-  const d = domId(kind, id), date = $('#md_'+d).value, val = $('#mv_'+d).value;
+  const d = domId(kind, id), date = $('#md_'+d).value, val = $('#mv_'+d).value, note = ($('#mn_'+d) ? $('#mn_'+d).value : '').trim();
   if(!date){ alert('請選擇抄表日期'); return; }
   if(val === ''){ alert('請輸入抄表度數'); return; }
   const m = meterOf(kind, id), why = readingDateBlock(m, date);
   if(why){ alert(why); return; }
   const value = Number(val), warn = readingValueWarn(m, date, value);
   if(warn && !confirm(`${date} 的度數 ${value} ${warn}，可能打錯了。\n\n確定要存嗎？`)) return;
-  const rec = { id:'r'+Date.now(), date, value };
+  const rec = { id:'r'+Date.now(), date, value, ...(note ? { note } : {}) };   // 備註：這次抄表的狀況（選填）
   if(m.readings.some(r => r.date > date)){              // 補登在兩筆舊抄表中間：會改到已經算好的水電費，先列出影響
     const txt = meterImpactText(kind, id, () => { m.readings.push(rec); }, `補登 ${roomCode(id)} ${date} 的抄表（${val} 度）`, '確定要補登嗎？');
     if(txt && !confirm(txt)) return;
@@ -117,6 +119,7 @@ function openEditReading(kind, id, rid, back){
     <div class="form">
       <label>抄表日期<input type="date" id="er_date" value="${esc(r.date)}" ${m.initialDate ? `min="${esc(addDays(m.initialDate, 1))}"` : ''}></label>
       <label>度數<input type="number" min="0" id="er_value" value="${esc(r.value)}"></label>
+      <label class="full">備註<input id="er_note" value="${esc(r.note || '')}" placeholder="選填，記錄這次抄表的狀況"></label>
     </div>
     <div class="form-actions">
       <button class="btn" data-act="${back ? 'meterHistory' : 'closeModal'}" data-kind="${kind}" data-meter="${id}">取消</button>
@@ -124,17 +127,21 @@ function openEditReading(kind, id, rid, back){
     </div>`);
 }
 function saveReading(kind, id, rid, back){
-  const m = meterOf(kind, id), r = m.readings.find(x => x.id === rid), date = $('#er_date').value, val = $('#er_value').value;
+  const m = meterOf(kind, id), r = m.readings.find(x => x.id === rid), date = $('#er_date').value, val = $('#er_value').value, note = $('#er_note').value.trim();
   const done = () => { if(back) openMeterHistory(kind, id); else closeModal(); };
+  const setNote = x => { if(note) x.note = note; else delete x.note; };
   if(val === ''){ alert('請輸入度數'); return; }
   const why = readingDateBlock(m, date, rid);
   if(why){ alert(why); return; }
   const value = Number(val);
-  if(date === r.date && value === r.value){ done(); return; }
+  if(date === r.date && value === r.value){                    // 只改備註：不影響用量、水電費，直接存
+    if(note !== (r.note || '')){ setNote(r); save(); render(); }
+    done(); return;
+  }
   const warn = readingValueWarn(m, date, value, rid);
   if(warn && !confirm(`${date} 的度數 ${value} ${warn}，可能打錯了。\n\n確定要存嗎？`)) return;
   const from = `${r.date}・${r.value} 度`;
-  const edit = () => { const x = m.readings.find(x => x.id === rid); x.date = date; x.value = value; };   // 試算會換掉物件，每次重新找
+  const edit = () => { const x = m.readings.find(x => x.id === rid); x.date = date; x.value = value; setNote(x); };   // 試算會換掉物件，每次重新找
   const txt = meterImpactText(kind, id, edit, `把 ${roomCode(id)} 的抄表 ${from} 改成 ${date}・${value} 度`, '確定要修改嗎？');
   if(txt && !confirm(txt)) return;
   edit();

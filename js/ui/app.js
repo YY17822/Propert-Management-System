@@ -315,7 +315,7 @@ document.addEventListener('keydown', e => {
   if(e.key === 'Enter' && e.target.id === 'newRoomCode' && !blockedInput(e.target)){ addRoom(); return; }
   if(e.key === 'Enter' && e.target.id === 'newBankName' && !blockedInput(e.target)){ addBankAccount(); return; }
   if(e.key === 'Enter' && (e.target.id === 'login_email' || e.target.id === 'login_pw')){ doLogin(); return; }
-  if(e.key === 'Enter' && e.target.id && e.target.id.startsWith('mv_')) addReading(e.target.dataset.kind, e.target.dataset.meter);
+  if(e.key === 'Enter' && e.target.id && (e.target.id.startsWith('mv_') || e.target.id.startsWith('mn_')) && !e.isComposing) addReading(e.target.dataset.kind, e.target.dataset.meter);   // 備註欄：注音選字時的 Enter 不算
 });
 // 啟動：先確認登入 → 從儲存層讀入資料（非同步）→ 把舊資料轉換的結果存回去 → 畫面
 // 等待中的畫面（連資料庫要一點時間：先讓使用者知道程式在動）

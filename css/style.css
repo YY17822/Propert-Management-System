@@ -376,3 +376,4 @@ header .brand.brand-box{display:flex;flex-direction:column;align-items:flex-star
 /* 初始度數、初始日期：填好之後變灰，要按「修改」才能改 */
 .meter-form input.locked{background:#f1efea;color:var(--muted);cursor:not-allowed}
 .meter-form .init-edit{margin-left:6px;padding:0 8px;font-size:11px;line-height:18px}
+.mtable .reading-note{white-space:normal;max-width:220px;margin-left:auto;text-align:left}   /* 抄表備註：長的時候換行 */
