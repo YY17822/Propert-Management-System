@@ -377,3 +377,10 @@ header .brand.brand-box{display:flex;flex-direction:column;align-items:flex-star
 .meter-form input.locked{background:#f1efea;color:var(--muted);cursor:not-allowed}
 .meter-form .init-edit{margin-left:6px;padding:0 8px;font-size:11px;line-height:18px}
 .mtable .reading-note{white-space:normal;max-width:220px;margin-left:auto;text-align:left}   /* 抄表備註：長的時候換行 */
+
+/* 已收款、未沖銷：顯眼的橘色 */
+.credit-hint{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0;padding:8px 12px;border-radius:8px;
+  background:#fff1e0;border:1px solid #ffb366;color:#d35f00;font-weight:600;font-size:14px}
+.credit-hint b{color:#c25400}
+.credit-text{color:#d35f00;font-weight:600}
+.chip.credit{background:#fff1e0;color:#d35f00;border-color:#ffb366;font-weight:600}

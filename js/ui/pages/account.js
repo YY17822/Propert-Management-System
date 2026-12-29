@@ -34,7 +34,8 @@ function renderAccount(){
     if(arrears > 0) status += `<span class="chip owe" style="${status ? 'margin-left:4px' : ''}">前期欠 ${money(arrears)}</span>`;   // 不只看本月：前期還欠就標出來
     const pend = pendingOf(t).length;                                // 合約變更後，已收款的應收沒跟著改 → 等使用者決定
     if(pend) status += `<span class="chip part" style="${status ? 'margin-left:4px' : ''}" title="已收款的應收，合約變更後沒有自動跟著改，點帳款明細決定">合約變更待確認 ${pend}</span>`;
-    if(remindersOf(t, a).creditPending) status += `<span class="chip part" style="${status ? 'margin-left:4px' : ''}" title="收了錢、還沒沖到應收，夠付清逾期的款項，所以不催繳">有未沖銷收款待處理</span>`;
+    if(remindersOf(t, a).creditPending) status += `<span class="chip credit" style="${status ? 'margin-left:4px' : ''}" title="收了錢、還沒沖到應收，夠付清逾期的款項，所以不催繳">有未沖銷收款待處理</span>`;
+    else if(creditOf(t) > 0 && openCharges(t).length) status += `<span class="chip credit" style="${status ? 'margin-left:4px' : ''}" title="收了錢、還沒沖到應收，點帳款明細按「依序沖銷」">未沖銷 ${money(creditOf(t))}</span>`;   // 一眼看出有錢還沒沖
 
     const lines = mItems.map((i,k) => `
       <tr><td>${k===0 || mItems[k-1].due !== i.due ? i.due.slice(5).replace('-','/') : ''}</td><td>${i.type}</td>
@@ -510,7 +511,7 @@ function openAccount_(id, lid){
     <div class="sum-row" style="margin:10px 0 4px">
       <div>到期應收<b>${money(a.dueTotal)}</b></div><div>已收${a.refunded ? '<span class="small">（已扣退款）</span>' : ''}<b>${money(a.paid)}</b></div>
       <div>${a.balance >= 0 ? '尚欠' : '預收'}<b class="${a.balance>0?'owe-text':''}">${money(Math.abs(a.balance))}</b></div></div>${(c => c > 0 && openCharges(t).length ? `
-    <div class="credit-hint small" style="margin:6px 0">有未沖銷收款 <b>${money(c)}</b>（還沒沖到任何應收）
+    <div class="credit-hint">⚠ 有未沖銷收款 <b>${money(c)}</b>（收了錢、還沒沖到任何應收）
       <button class="btn sm" data-act="settleCredit" data-id="${t.id}">依序沖銷</button></div>` : '')(creditOf(t))}${pendingBox(t)}
 
     <div class="section">新增收款</div>
@@ -570,7 +571,7 @@ function updatePayAlloc(){
   const box = $('#p_allocSum'); if(!box) return;
   const amt = Number($('#p_amount').value) || 0, sum = payRowsUI().filter(r => r.c.checked).reduce((a, r) => a + (Number(r.u.value) || 0), 0);
   box.innerHTML = sum > amt ? `<span class="warn">勾選的沖帳合計 ${money(sum)} 超過收款金額 ${money(amt)}</span>`
-    : `沖帳合計 ${money(sum)}${amt - sum > 0 ? `・<b>未沖銷 ${money(amt - sum)}</b>（留著當預收，之後可以再沖或退還）` : ''}`;
+    : `沖帳合計 ${money(sum)}${amt - sum > 0 ? `・<b class="credit-text">未沖銷 ${money(amt - sum)}</b>（留著當預收，之後可以再沖或退還）` : ''}`;
 }
 // 勾一筆：沒填金額就填「這筆還沒收的」和「收款還沒分配的」比較少的那個；取消勾選就清掉
 function payAllocChanged(el){
@@ -619,7 +620,7 @@ function payAllocText(t, p){
   const L = ledgerFor(t), name = new Map(L.charges.map((c, k) => [c.id, `${L.items[k].type} ${md(L.items[k].due)}`]));
   const mine = (data.allocations || []).filter(a => a.paymentId === p.id);
   const used = mine.reduce((a, x) => a + x.amount, 0);
-  return `<div class="small muted">${mine.length ? '沖：' + mine.map(a => `${esc(name.get(a.chargeId) || '已刪除的應收')} ${money(a.amount)}`).join('、') : '還沒沖任何應收'}${p.amount - used > 0 && mine.length ? `・未沖銷 ${money(p.amount - used)}` : ''}</div>`;
+  return `<div class="small muted">${mine.length ? '沖：' + mine.map(a => `${esc(name.get(a.chargeId) || '已刪除的應收')} ${money(a.amount)}`).join('、') : '<span class="credit-text">還沒沖任何應收</span>'}${p.amount - used > 0 && mine.length ? `・<span class="credit-text">未沖銷 ${money(p.amount - used)}</span>` : ''}</div>`;
 }
 // 重新沖帳：一筆收款要沖哪幾筆（這筆原本沖的可以重新分配）
 function openPayAlloc(pid, tid){
