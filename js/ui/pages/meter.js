@@ -22,8 +22,8 @@ let meterBilled = null;
 function settleTag(kind, id, r, inHistory){
   const si = settleInfo(kind, id, r);
   if(!si) return { tag:'', btn:'' };
-  const tag = si.eff ? `<div class="small" style="color:var(--ok,#2e7d32)">✓ 結算${si.out ? '（退租）' : si.auto ? '' : '（手動）'}：這次和之前還沒結算的一起收</div>`
-                     : (!si.auto && r.settle === false ? '<div class="small muted">已取消結算</div>' : '');
+  const tag = si.eff ? `<div class="small util-tag" style="color:var(--ok,#2e7d32)">✓ 結算${si.out ? '（退租）' : si.auto ? '' : '（手動）'}：這次和之前還沒結算的一起收</div>`
+                     : (!si.auto && r.settle === false ? '<div class="small muted util-tag">已取消結算</div>' : '');
   const btn = si.out ? '' : `<button class="btn sm" data-act="toggleSettle" data-kind="${kind}" data-meter="${id}" data-id="${r.id}" ${inHistory ? 'data-back="1"' : ''}
       title="${UTIL_MODE[si.mode]}">${si.eff ? '取消結算' : '改成結算'}</button>`;
   return { tag, btn };
@@ -32,7 +32,7 @@ function readingRow(kind, id, r, inHistory){
   const b = meterBilled, key = kind + '|' + id + '|' + r.id, pend = b && b.pending && b.pending.has(key);
   const free = b && !pend && roomList().includes(id) && r.usage > 0 && b.rooms.has(kind + '|' + id) && !b.set.has(key);
   const st = settleTag(kind, id, r, inHistory);
-  const pendTag = pend ? '<div class="small" style="color:#b26a00" title="這段用量先記著，下一次結算抄表時一起收">待結算（下次結算一起收）</div>' : '';
+  const pendTag = pend ? '<div class="small util-tag" style="color:#b26a00" title="這段用量先記著，下一次結算抄表時一起收">待結算（下次結算一起收）</div>' : '';
   const acts = `<td class="row-acts">${st.btn}<button class="btn sm" data-act="${r.swap ? 'editSwap' : 'editReading'}" data-kind="${kind}" data-meter="${id}" data-id="${r.id}" ${inHistory ? 'data-back="1"' : ''}>編輯</button>
       <button class="btn sm danger" data-act="deleteReading" data-kind="${kind}" data-meter="${id}" data-id="${r.id}">刪除</button></td>`;
   if(r.swap) return `<tr class="swap-row"><td>${esc(r.date)}</td><td class="num">舊 ${r.oldValue}<br>新 ${r.value}</td>
