@@ -42,5 +42,49 @@ function rangeBar(prefix, from, to, presets){
     <input type="date" id="${prefix}From" value="${from}"> <span class="muted">～</span> <input type="date" id="${prefix}To" value="${to}">
     <span class="seg">${presets.map(([k,label]) => `<button class="${cur && cur[0]===k ? 'on' : ''}" data-act="${prefix}Range" data-v="${k}">${label}</button>`).join('')}</span>`;
 }
-function openModal(html, wide){ $('#modalBox').innerHTML = html; $('#modalBox').classList.toggle('wide', !!wide); $('#modal').classList.remove('hidden');  applyReadOnly($('#modalBox')); }
-function closeModal(){ $('#modal').classList.add('hidden'); }
+function openModal(html, wide){ $('#modalBox').innerHTML = html; $('#modalBox').classList.toggle('wide', !!wide); $('#modal').classList.remove('hidden');  applyReadOnly($('#modalBox')); modalDirty = null; }
+function closeModal(){ $('#modal').classList.add('hidden'); modalDirty = null; closeAskSave(); }
+
+// ---------- 視窗裡打過字，點外面、按 Esc、按右上角 ✕ 關掉前先問要不要儲存 ----------
+//   modalDirty：最後一個改過的欄位（沒改過＝null）；按「取消」是明確不要，不問
+//   「儲存」＝按那個欄位後面的第一個主要按鈕（例如「儲存」「＋ 記錄收款」）；找不到就只能選不儲存或繼續編輯
+let modalDirty = null;
+function markModalDirty(e){
+  if(!e.isTrusted || !e.target.closest || !e.target.closest('#modalBox') || $('#modal').classList.contains('hidden')) return;
+  if(e.target.matches('input[type="file"], .no-dirty, .no-dirty *')) return;
+  modalDirty = e.target;
+}
+function modalSaveButton(){
+  if(!modalDirty || !modalDirty.isConnected || writeBlocked()) return null;
+  const btns = [...$('#modalBox').querySelectorAll('.btn.primary[data-act]')].filter(b => !b.disabled);
+  return btns.find(b => modalDirty.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) || null;
+}
+// 使用者要關視窗（點外面、Esc、✕）：沒打過字直接關；打過字先問
+function tryCloseModal(){
+  if($('#askSave')) return;                                   // 已經在問了
+  if(!modalDirty || !modalDirty.isConnected){ closeModal(); return; }
+  const save = modalSaveButton();
+  const box = document.createElement('div');
+  box.id = 'askSave'; box.className = 'ask-save';
+  box.innerHTML = `<div class="ask-save-box" role="dialog" aria-modal="true">
+      <div class="ask-save-title">有輸入的內容還沒儲存</div>
+      <div class="small muted">${save ? `要先${esc(save.textContent.trim())}再關掉嗎？` : '關掉的話，剛才輸入的內容不會儲存。'}</div>
+      <div class="form-actions">
+        <button class="btn" data-ask="keep">繼續編輯</button>
+        <button class="btn danger" data-ask="discard">不儲存，關閉</button>
+        ${save ? `<button class="btn primary" data-ask="save">${esc(save.textContent.trim())}</button>` : ''}
+      </div></div>`;
+  document.body.appendChild(box);
+  box.addEventListener('click', e => {
+    const a = e.target.closest('[data-ask]') ? e.target.closest('[data-ask]').dataset.ask : e.target === box ? 'keep' : '';
+    if(!a) return;
+    closeAskSave();
+    if(a === 'discard') closeModal();
+    else if(a === 'save') save.click();                       // 照原本的存檔流程（檢查沒過會跳提示、視窗留著）
+    else if(modalDirty && modalDirty.focus) modalDirty.focus();
+  });
+  const first = box.querySelector(save ? '[data-ask="save"]' : '[data-ask="keep"]'); if(first) first.focus();
+}
+function closeAskSave(){ const b = $('#askSave'); if(b) b.remove(); }
+document.addEventListener('input', markModalDirty, true);
+document.addEventListener('change', markModalDirty, true);

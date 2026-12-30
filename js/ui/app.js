@@ -188,7 +188,7 @@ const ACTIONS = {
   settleCredit: el => { const t = data.tenants.find(x => x.id === el.dataset.id); settleCredit(t); save(); render(); openAccount(t.id); },
   deletePayment:el => deletePayment(el.dataset.id, el.dataset.tenant),
   tenantView:   el => { tenantView = el.dataset.v; render(); },
-  closeModal:   () => closeModal(),
+  closeModal:   el => el.classList.contains('modal-x') ? tryCloseModal() : closeModal(),   // 右上角 ✕：打過字先問；「取消」：明確不要，直接關
   addReading:   el => addReading(el.dataset.kind, el.dataset.meter),
   meterHistory: el => openMeterHistory(el.dataset.kind, el.dataset.meter),
   addUtilChange: el => addUtilChange(el.dataset.id),
@@ -304,9 +304,10 @@ document.addEventListener('focusin', e => { if(e.target.classList && e.target.cl
 //   點外面：按下和放開都在灰色區域才算（在視窗裡拖曳選字、放開時滑到外面，不會關掉）
 let modalDownOnBackdrop = false;
 document.addEventListener('mousedown', e => { modalDownOnBackdrop = e.target && e.target.id === 'modal'; });
-document.addEventListener('click', e => { if(e.target && e.target.id === 'modal' && modalDownOnBackdrop) closeModal(); modalDownOnBackdrop = false; });
+document.addEventListener('click', e => { if(e.target && e.target.id === 'modal' && modalDownOnBackdrop) tryCloseModal(); modalDownOnBackdrop = false; });   // 打過字：先問要不要儲存
 document.addEventListener('keydown', e => {
-  if(e.key === 'Escape' && !e.isComposing && !$('#modal').classList.contains('hidden')){ closeModal(); return; }   // 打注音選字時的 Esc 不算
+  if(e.key === 'Escape' && !e.isComposing && $('#askSave')){ closeAskSave(); if(modalDirty && modalDirty.focus) modalDirty.focus(); return; }   // 正在問要不要儲存：Esc＝繼續編輯
+  if(e.key === 'Escape' && !e.isComposing && !$('#modal').classList.contains('hidden')){ tryCloseModal(); return; }   // 打注音選字時的 Esc 不算
   if(e.key === 'Enter' && e.target.id === 'newBillType'){ addBillType(); return; }
   if(e.key === 'Enter' && e.target.id === 'newOpexType'){ addOpexType(); return; }
   if(e.key === 'Enter' && e.target.id === 'newMaintType' && !blockedInput(e.target)){ addMaintType(); return; }
