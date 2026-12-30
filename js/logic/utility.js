@@ -143,7 +143,7 @@ function meterRows_(m){
       if(prev == null){ prev = r.value; prevDate = r.date; return {...r, usage:null, fromDate:'', days:null}; }   // 還沒有起算度數：換表當成起算
       const oldUse = Number(r.oldValue) - prev;
       if(cuts.has(r.date)){                                     // 交接日：切一期（舊表用量算到換表這天）
-        const fromDate = prevDate, row = {...r, usage: oldUse + carry, fromDate, days: fromDate ? daysBetween(fromDate, r.date) : null, swapCut: true};
+        const fromDate = prevDate, row = {...r, usage: oldUse + carry, fromDate, days: fromDate ? daysBetween(fromDate, r.date) : null, swapCut: true, fromValue: swapped ? null : prev};
         if(swapped) row.swapParts = [carry, oldUse];
         prev = r.value; prevDate = r.date; carry = 0; swapped = false;
         return row;
@@ -155,7 +155,7 @@ function meterRows_(m){
     const usage = base==null ? null : base + carry;
     const fromDate = prev==null ? '' : prevDate;
     const days = fromDate ? daysBetween(fromDate, r.date) : null;
-    const row = {...r, usage, fromDate, days};
+    const row = {...r, usage, fromDate, days, fromValue: prev == null || swapped ? null : prev};   // fromValue：起算的度數（中間換過表就不寫）
     if(swapped && base != null) row.swapParts = [carry, base];
     prev = r.value; prevDate = r.date; carry = 0; swapped = false;
     return row;

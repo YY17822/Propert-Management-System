@@ -119,7 +119,8 @@ function diff(a, b, p = '', out = []){
 const KNOWN_FILE = path.join(DIR, 'known.json');
 const KNOWN = fs.existsSync(KNOWN_FILE) ? JSON.parse(fs.readFileSync(KNOWN_FILE, 'utf8')) : {};
 // 刻意拿掉的欄位（不是計算結果）：3a-4 起收款不再記「其中押金」（改成沖到押金那筆的沖帳）
-const IGNORE = [/\.pays\.\d+\.deposit：基準 [^→]+ → 現在 undefined$/];
+// 刻意加上的欄位（不改計算結果）：抄表期間的起算度數 fromValue（繳費訊息寫「07/30（1200 度）～12/27（1902 度）」用）
+const IGNORE = [/\.pays\.\d+\.deposit：基準 [^→]+ → 現在 undefined$/, /\.reading\.fromValue：基準 undefined → 現在 (\d+(\.\d+)?|null)$/];
 const mode = process.argv[2] || 'check';
 const only = process.argv[3];                       // 只跑名字含這個字的測試資料
 const datasets = [['sample', null]].concat(

@@ -57,15 +57,32 @@ function migrateMsgRead(d){
   } finally { data = keep; }
   return d;
 }
+// 水電費明細：同一種、同一間房、同一天要收、期間接在一起的（每季／每半年結算時中間有抄表）併成一行
+function utilGroups(items){
+  const out = [];
+  items.forEach(i => {
+    const g = out[out.length - 1], p = g && g[g.length - 1];
+    if(i.reading && p && p.reading && p.type === i.type && p.roomId === i.roomId && p.due === i.due && p.reading.date === i.reading.fromDate) g.push(i);
+    else out.push([i]);
+  });
+  return out;
+}
+// 電費：07/30（1200 度）～12/27（1902 度）；中間換過表的寫「含換表」
+function utilText(g){
+  const a = g[0].reading, b = g[g.length - 1].reading, swap = g.some(x => x.reading.swapParts || x.reading.swapCut || x.reading.fromValue == null);
+  const end = b.swapCut ? b.oldValue : b.value;
+  return `${g[0].type}：${md(a.fromDate)}${!swap && a.fromValue != null ? `（${a.fromValue} 度）` : ''}～${md(b.date)}${!swap ? `（${end} 度）` : ''}${swap ? '（含換表）' : ''}`;
+}
 // 把樣板套上資料
 function buildMessage(t, kind, r){
   const st = settingsOf(tenantPid(t));   // 房客那一棟的訊息範本、收款帳戶
-  const detail = r.items.map(i => {
-    const left = i.amount - i.covered;
-    const what = i.reading ? `${i.type} ${md(i.reading.fromDate)}～${md(i.reading.date)} ${i.reading.usage} 度`
-               : i.type !== '房租' ? `${i.type}${i.desc && i.desc !== i.type ? '（' + i.desc + '）' : ''}`
+  const detail = utilGroups(r.items).map(g => {
+    const i = g[0], left = g.reduce((a, x) => a + x.amount - x.covered, 0), covered = g.reduce((a, x) => a + x.covered, 0);
+    const pre = `・${kind === 'overdue' ? md(i.due) + ' ' : ''}`, paid = covered > 0 ? `（已收 ${money(covered)}）` : '';
+    if(i.reading) return `${pre}${utilText(g)}，合計 ${g.reduce((a, x) => a + x.reading.usage, 0)} 度 ${money(left)}${paid}`;
+    const what = i.type !== '房租' ? `${i.type}${i.desc && i.desc !== i.type ? '（' + i.desc + '）' : ''}`
                : `${i.type} ${i.desc.split('（')[0].replace(/ /g,'').replace(/\d{4}-(\d{2})-(\d{2})/g,'$1/$2')}`;
-    return `・${kind === 'overdue' ? md(i.due) + ' ' : ''}${what}：${money(left)}${i.covered > 0 ? `（已收 ${money(i.covered)}）` : ''}`;
+    return `${pre}${what}：${money(left)}${paid}`;
   }).join('\n');
   const ba = receivingAccount(tenantPid(t)), acct = [ba.bankName, ba.accountNo].filter(Boolean).join(' ') + (ba.holder ? `（戶名：${ba.holder}）` : '');
   const detail2 = detail + (r.credit > 0 ? `\n・已收到的 ${money(r.credit)}（已扣除）` : '');
