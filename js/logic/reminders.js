@@ -78,7 +78,8 @@ function buildMessage(t, kind, r){
   const st = settingsOf(tenantPid(t));   // 房客那一棟的訊息範本、收款帳戶
   const detail = utilGroups(r.items).map(g => {
     const i = g[0], left = g.reduce((a, x) => a + x.amount - x.covered, 0), covered = g.reduce((a, x) => a + x.covered, 0);
-    const pre = `・${kind === 'overdue' ? md(i.due) + ' ' : ''}`, paid = covered > 0 ? `（已收 ${money(covered)}）` : '';
+    // 水電、房租後面就有期間，不另寫應收日
+    const pre = `・${kind === 'overdue' && !i.reading && i.type !== '房租' ? md(i.due) + ' ' : ''}`, paid = covered > 0 ? `（已收 ${money(covered)}）` : '';
     if(i.reading) return `${pre}${utilText(g)}，合計 ${g.reduce((a, x) => a + x.reading.usage, 0)} 度 ${money(left)}${paid}`;
     const what = i.type !== '房租' ? `${i.type}${i.desc && i.desc !== i.type ? '（' + i.desc + '）' : ''}`
                : `${i.type} ${i.desc.split('（')[0].replace(/ /g,'').replace(/\d{4}-(\d{2})-(\d{2})/g,'$1/$2')}`;
